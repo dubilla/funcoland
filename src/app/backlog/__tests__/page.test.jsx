@@ -18,7 +18,7 @@ it('saves relative moves and loads the saved order again after a reload', async 
   const moved = { nowPlaying: [], upNext: [second, first] };
   fetch.mockResolvedValueOnce(response(original)).mockResolvedValueOnce(response(moved)).mockResolvedValueOnce(response(moved));
   const view = render(<BacklogPage />);
-  expect(await screen.findByText('Wishlist')).toBeInTheDocument();
+  expect(await screen.findAllByText('No system yet')).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: 'Move Second up' }));
   await waitFor(() => expect(within(rows()[0]).getByText('Second')).toBeInTheDocument());
   expect(fetch).toHaveBeenLastCalledWith('/api/user/backlog', expect.objectContaining({

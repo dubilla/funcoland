@@ -5,6 +5,7 @@ import {
   getValidTransitions,
 } from '@/lib/services/gameService';
 import prisma from '@/lib/db';
+import { GAME_STATUSES, normalizeStatus } from '@/lib/utils/gameStatus';
 import { writeBacklog } from '@/lib/services/backlogService';
 import { authOptions } from '@/lib/auth';
 import { validateSystemOwnership } from '@/lib/services/systemService';
@@ -68,6 +69,10 @@ export async function PATCH(request, { params }) {
     const { id } = params;
     const { progressPercent, status, customMainTime, customCompletionTime, queueId, systemIds } = await request.json();
 
+    if (status !== undefined && !GAME_STATUSES.includes(status)) {
+      return NextResponse.json({ error: 'Invalid game status' }, { status: 400 });
+    }
+
     // Verify this game belongs to the current user
     const userGame = await prisma.userGame.findUnique({
       where: { id },
@@ -83,7 +88,7 @@ export async function PATCH(request, { params }) {
     }
 
     // If status is changing, validate the transition
-    if (status && status !== userGame.status) {
+    if (status && status !== normalizeStatus(userGame.status)) {
       if (!isValidTransition(userGame.status, status)) {
         const allowed = getValidTransitions(userGame.status);
         return NextResponse.json(

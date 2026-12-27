@@ -105,3 +105,35 @@ it('returns saved badges on both collection and detail reloads', async () => {
   expect(prisma.userGame.findMany).toHaveBeenCalledWith(expect.objectContaining({ include: expect.objectContaining({ systems: { include: { system: true } } }) }));
   expect(prisma.userGame.findUnique).toHaveBeenCalledWith(expect.objectContaining({ include: expect.objectContaining({ systems: { include: { system: true } } }) }));
 });
+
+it.each(['WISHLIST', 'INVALID', null, ''])('rejects unsupported PATCH status %s even when it matches stored data', async status => {
+  prisma.userGame.findUnique.mockResolvedValue({ ...game, status });
+  const response = await PATCH(createMockRequest('PATCH', { body: { status, systemIds } }), { params: { id: game.id } });
+  expect(response.status).toBe(400);
+  expect(prisma.userGame.update).not.toHaveBeenCalled();
+  expect(prisma.userGame.findUnique).not.toHaveBeenCalled();
+});
+
+it('starts a legacy wishlist game before backfill', async () => {
+  const legacy = { ...game, status: 'WISHLIST', backlogPosition: 7 };
+  prisma.userGame.findUnique.mockResolvedValue(legacy);
+  prisma.userGame.findMany.mockResolvedValue([legacy]);
+  const response = await PATCH(createMockRequest('PATCH', { body: { status: 'CURRENTLY_PLAYING' } }), { params: { id: game.id } });
+  expect(response.status).toBe(200);
+  expect(prisma.userGame.update).toHaveBeenCalledWith({
+    where: { id: game.id, userId: user.id },
+    data: { status: 'CURRENTLY_PLAYING', backlogPosition: null, startedAt: expect.any(Date) },
+  });
+});
+
+it.each([null, 7])('preserves position %s when ticking a system and saving normalized backlog status', async backlogPosition => {
+  const legacy = { ...game, status: 'WISHLIST', backlogPosition, systems: [] };
+  prisma.userGame.findUnique.mockResolvedValue(legacy);
+  prisma.userGame.findMany.mockResolvedValue([legacy]);
+  const response = await PATCH(createMockRequest('PATCH', { body: { status: 'BACKLOG', systemIds } }), { params: { id: game.id } });
+  expect(response.status).toBe(200);
+  expect(prisma.userGame.update).toHaveBeenCalledWith({
+    where: { id: game.id, userId: user.id },
+    data: { status: 'BACKLOG', systems: { deleteMany: {}, create: [{ systemId: systemIds[0] }] } },
+  });
+});

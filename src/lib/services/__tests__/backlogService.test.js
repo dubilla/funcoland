@@ -72,7 +72,15 @@ function client(
     gameQueue: { findFirst: jest.fn(async () => null) },
     system: { count: jest.fn(async () => 0) },
   };
-  db.$transaction = jest.fn(async callback => callback(db));
+  db.$transaction = jest.fn(async callback => {
+    const before = structuredClone(games);
+    try {
+      return await callback(db);
+    } catch (error) {
+      games.splice(0, games.length, ...before);
+      throw error;
+    }
+  });
   return {
     db,
     games,
@@ -104,7 +112,7 @@ describe("backlog ordering", () => {
     expect(ids(legacyOrder(missing))).toEqual(
       ids([first, second, third, fourth, fifth, sixth, seventh])
     );
-    const excluded = ["PLAYING", "COMPLETED", "ABANDONED"].map(status =>
+    const excluded = ["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"].map(status =>
       game(userId, { status, backlogPosition: 0 })
     );
     expect(
@@ -167,13 +175,13 @@ describe("backlog ordering", () => {
     const { db, ordered } = client([missing, positioned]);
     const added = await writeBacklog(db, userId, {
       type: "create",
-      data: { status: "WISHLIST" },
+      data: { status: "BACKLOG" },
     });
     expect(ids(ordered(userId))).toEqual(ids([positioned, missing, added]));
-    expect(added.status).toBe("WISHLIST");
+    expect(added.status).toBe("BACKLOG");
   });
 
-  it.each(["PLAYING", "COMPLETED", "ABANDONED"])(
+  it.each(["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"])(
     "removes %s games and returns them to the top",
     async status => {
       const userId = randomUUID();
@@ -198,16 +206,66 @@ describe("backlog ordering", () => {
     }
   );
 
-  it("ignores direct position input and preserves order when switching backlog to wishlist", async () => {
+  it("ignores direct position input and preserves order when normalizing a legacy status to backlog", async () => {
     const userId = randomUUID();
-    const row = game(userId, { backlogPosition: 4 });
+    const row = game(userId, { status: "WISHLIST", backlogPosition: 4 });
     const { db, games } = client([row]);
     await writeBacklog(db, userId, {
       type: "update",
       id: row.id,
-      data: { status: "WISHLIST", backlogPosition: -100 },
+      data: { status: "BACKLOG", backlogPosition: -100 },
     });
     expect(games[0].backlogPosition).toBe(4);
+    expect(games[0].tags).toEqual([{ userGameId: row.id, tag: "wishlist" }]);
+  });
+
+  it.each(["BACKLOG", "CURRENTLY_PLAYING"])(
+    "preserves wishlist classification when changing a legacy game to %s, including repeated saves",
+    async status => {
+      const userId = randomUUID();
+      const row = game(userId, {
+        status: "WISHLIST", backlogPosition: 4, tags: [{ tag: "rpg" }],
+      });
+      const { db, games } = client([row]);
+      const action = { type: "update", id: row.id, data: { status } };
+      await writeBacklog(db, userId, action);
+      await writeBacklog(db, userId, action);
+      expect(games[0].status).toBe(status);
+      expect(games[0].tags).toEqual([
+        { tag: "rpg" }, { userGameId: row.id, tag: "wishlist" },
+      ]);
+      expect(games[0].backlogPosition).toBe(status === "BACKLOG" ? 4 : null);
+      expect(db.userGameTag.createMany).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("keeps existing wishlist tags without duplication when normalizing", async () => {
+    const userId = randomUUID();
+    const row = game(userId, { status: "WISHLIST", tags: [{ tag: "wishlist" }] });
+    const { db, games } = client([row]);
+    await writeBacklog(db, userId, {
+      type: "update", id: row.id, data: { status: "BACKLOG" },
+    });
+    expect(games[0].tags).toEqual([{ tag: "wishlist" }]);
+    expect(db.userGameTag.createMany).toHaveBeenCalledWith({
+      data: [{ userGameId: row.id, tag: "wishlist" }], skipDuplicates: true,
+    });
+  });
+
+  it("rolls back wishlist tag preservation on failure and retries serialization conflicts safely", async () => {
+    const userId = randomUUID();
+    const row = game(userId, { status: "WISHLIST", backlogPosition: 4 });
+    const { db, games } = client([row]);
+    const action = { type: "update", id: row.id, data: { status: "BACKLOG" } };
+    const failure = new Error("Update failed");
+    db.userGame.update.mockRejectedValueOnce(failure);
+    await expect(writeBacklog(db, userId, action)).rejects.toBe(failure);
+    expect(games).toEqual([row]);
+    db.userGame.update.mockRejectedValueOnce(Object.assign(new Error("Conflict"), { code: "P2034" }));
+    await writeBacklog(db, userId, action);
+    expect(games[0]).toEqual({
+      ...row, status: "BACKLOG", tags: [{ userGameId: row.id, tag: "wishlist" }],
+    });
   });
 
   it("rejects another user’s moving game, anchor and status update without writes", async () => {
@@ -232,7 +290,7 @@ describe("backlog ordering", () => {
       writeBacklog(db, userId, {
         type: "update",
         id: foreign.id,
-        data: { status: "PLAYING" },
+        data: { status: "CURRENTLY_PLAYING" },
       })
     ).rejects.toMatchObject({ status: 404 });
     expect(db.userGame.update).not.toHaveBeenCalled();

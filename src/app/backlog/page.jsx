@@ -77,7 +77,7 @@ export default function BacklogPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <Link href={`/games/${game.id}/edit`} className="cursor-pointer break-words text-lg font-bold text-white hover:text-cyan-300">{game.game.title}</Link>
-              {game.status === 'WISHLIST' && <span className="rounded bg-cyan-500/15 px-2 py-1 text-xs text-cyan-300">Wishlist</span>}
+              {!game.systems?.length && <span className="rounded bg-cyan-500/15 px-2 py-1 text-xs text-cyan-300">No system yet</span>}
             </div>
             {playing && <p className="mt-1 text-sm tabular-nums text-gray-400">{game.progressPercent || 0}% complete</p>}
             <div className="mt-3 flex flex-wrap gap-2">
@@ -108,7 +108,7 @@ export default function BacklogPage() {
         <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-balance text-3xl font-black text-cyan-400">MY BACKLOG</h1>
-            <p className="mt-2 text-pretty text-sm text-gray-400">Everything you plan to play, in your order. Wishlist games are included.</p>
+            <p className="mt-2 text-pretty text-sm text-gray-400">Everything you plan to play, in your order.</p>
           </div>
           <Link href="/games/add" className="cursor-pointer rounded-lg bg-cyan-500 px-4 py-2 font-bold text-gray-950 hover:bg-cyan-400">Add games</Link>
         </div>

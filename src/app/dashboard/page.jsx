@@ -3,6 +3,7 @@ import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import prisma from '@/lib/db';
+import { ACTIVE_STATUSES } from '@/lib/utils/gameStatus';
 import {
   getEffectiveMainTime,
   getEffectiveCompletionTime,
@@ -44,7 +45,7 @@ export default async function Dashboard() {
   const backlogGames = await prisma.userGame.findMany({
     where: {
       userId,
-      status: 'BACKLOG',
+      status: { notIn: ACTIVE_STATUSES },
     },
     include: {
       game: true,

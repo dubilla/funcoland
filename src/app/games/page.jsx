@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import useSystems from '@/lib/hooks/useSystems';
 import SystemCheckboxes from '@/components/SystemCheckboxes';
+import { normalizeStatus } from '@/lib/utils/gameStatus';
 import { getEffectiveMainTime, formatHours } from '@/lib/utils/playTime';
 
 const STATUSES = [
@@ -13,7 +14,6 @@ const STATUSES = [
   { value: 'CURRENTLY_PLAYING', label: 'PLAYING', color: 'purple' },
   { value: 'COMPLETED', label: 'COMPLETED', color: 'green' },
   { value: 'ABANDONED', label: 'ABANDONED', color: 'red' },
-  { value: 'WISHLIST', label: 'WISHLIST', color: 'pink' },
 ];
 
 const STATUS_COLORS = {
@@ -21,7 +21,6 @@ const STATUS_COLORS = {
   CURRENTLY_PLAYING: { border: 'border-purple-500/20', hoverBorder: 'hover:border-purple-400/50', badge: 'bg-purple-500/90', text: 'text-purple-400' },
   COMPLETED: { border: 'border-green-500/20', hoverBorder: 'hover:border-green-400/50', badge: 'bg-green-500/90', text: 'text-green-400' },
   ABANDONED: { border: 'border-red-500/20', hoverBorder: 'hover:border-red-400/50', badge: 'bg-red-500/90', text: 'text-red-400' },
-  WISHLIST: { border: 'border-pink-500/20', hoverBorder: 'hover:border-pink-400/50', badge: 'bg-pink-500/90', text: 'text-pink-400' },
 };
 
 const SORT_OPTIONS = [
@@ -57,7 +56,9 @@ function GamesPageContent() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('updated');
 
-  const activeStatus = searchParams.get('status') || null;
+  const requestedStatus = searchParams.get('status');
+  const activeStatus = requestedStatus ? normalizeStatus(requestedStatus) : null;
+  const noSystemOnly = searchParams.get('system') === 'none';
 
   useEffect(() => {
     async function fetchGames() {
@@ -80,7 +81,11 @@ function GamesPageContent() {
     let result = games;
 
     if (activeStatus) {
-      result = result.filter(g => g.status === activeStatus);
+      result = result.filter(g => normalizeStatus(g.status) === activeStatus);
+    }
+
+    if (noSystemOnly) {
+      result = result.filter(game => !game.systems?.length);
     }
 
     if (search.trim()) {
@@ -96,7 +101,7 @@ function GamesPageContent() {
     // 'updated' is already the default order from the API
 
     return result;
-  }, [games, activeStatus, search, sort]);
+  }, [games, activeStatus, noSystemOnly, search, sort]);
 
   async function saveSystems(event) {
     event.preventDefault();
@@ -132,6 +137,17 @@ function GamesPageContent() {
       params.set('status', status);
     } else {
       params.delete('status');
+    }
+    router.push(`/games?${params.toString()}`, { scroll: false });
+  }
+
+  function setNoSystemOnly(checked) {
+    setSelectedIds([]);
+    const params = new URLSearchParams(searchParams.toString());
+    if (checked) {
+      params.set('system', 'none');
+    } else {
+      params.delete('system');
     }
     router.push(`/games?${params.toString()}`, { scroll: false });
   }
@@ -176,7 +192,7 @@ function GamesPageContent() {
               <button
                 key={s.label}
                 onClick={() => setStatus(s.value)}
-                className={`px-4 py-2 rounded-full text-sm font-mono font-bold transition-all ${
+                className={`cursor-pointer px-4 py-2 rounded-full text-sm font-mono font-bold transition-all ${
                   isActive
                     ? s.color
                       ? `bg-${s.color}-500/30 text-${s.color}-400 border border-${s.color}-500/50`
@@ -194,6 +210,11 @@ function GamesPageContent() {
             );
           })}
         </div>
+
+        <label className="mb-6 flex cursor-pointer items-center gap-2 text-sm text-gray-300">
+          <input type="checkbox" className="cursor-pointer accent-cyan-500" checked={noSystemOnly} onChange={event => setNoSystemOnly(event.target.checked)} />
+          No system yet
+        </label>
 
         {/* Search + Sort */}
         <div className="flex flex-col sm:flex-row gap-4 mb-8">
@@ -256,7 +277,8 @@ function GamesPageContent() {
         ) : filteredGames.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredGames.map(userGame => {
-              const colors = STATUS_COLORS[userGame.status] || STATUS_COLORS.BACKLOG;
+              const status = normalizeStatus(userGame.status);
+              const colors = STATUS_COLORS[status] || STATUS_COLORS.BACKLOG;
               const mainTime = getEffectiveMainTime(userGame);
 
               return (
@@ -277,7 +299,7 @@ function GamesPageContent() {
                   >
                     <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a] via-transparent to-transparent"></div>
                     <div className={`absolute top-3 right-3 ${colors.badge} text-white text-xs font-bold px-3 py-1 rounded-full font-mono`}>
-                      {userGame.status.replace('_', ' ')}
+                      {status.replace('_', ' ')}
                     </div>
                   </div>
 
@@ -291,6 +313,7 @@ function GamesPageContent() {
                         ))}
                       </div>
                     )}
+                    {!userGame.systems?.length && <p className="mb-3 text-xs text-gray-400">No system yet</p>}
                     {userGame.queue && (
                       <p className={`text-xs ${colors.text} mb-3 font-mono`}>
                         QUEUE: {userGame.queue.name}

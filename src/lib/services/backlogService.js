@@ -1,5 +1,5 @@
-const UP_NEXT_STATUSES = ['BACKLOG', 'WISHLIST'];
-const isUpNext = game => UP_NEXT_STATUSES.includes(game.status);
+const { GAME_STATUSES, normalizeStatus } = require('../utils/gameStatus');
+const isUpNext = game => normalizeStatus(game.status) === 'BACKLOG';
 const compareId = (a, b) => a.id.localeCompare(b.id);
 const compareDate = (a, b) => new Date(a).getTime() - new Date(b).getTime();
 
@@ -31,6 +31,9 @@ const backlogError = (message, status = 400) => Object.assign(new Error(message)
 // All position mutations, including deployment backfills, share this transaction boundary.
 async function writeBacklog(prisma, userId, action) {
   if (!userId) throw backlogError('Not authenticated', 401);
+  if (action.data?.status !== undefined && !GAME_STATUSES.includes(action.data.status)) {
+    throw backlogError('Invalid game status');
+  }
   for (let attempt = 0; ; attempt++) {
     try {
       return await prisma.$transaction(async db => {
@@ -111,6 +114,12 @@ async function writeBacklog(prisma, userId, action) {
           const data = { ...action.data };
           delete data.backlogPosition;
           if (data.status && data.status !== game.status) {
+            if (game.status === 'WISHLIST') {
+              await db.userGameTag.createMany({
+                data: [{ userGameId: game.id, tag: 'wishlist' }],
+                skipDuplicates: true,
+              });
+            }
             if (!isUpNext({ status: data.status })) data.backlogPosition = null;
             else if (!isUpNext(game)) {
               data.backlogPosition = Math.min(0, ...ordered.map(item => item.backlogPosition ?? 0)) - 1;
@@ -127,4 +136,4 @@ async function writeBacklog(prisma, userId, action) {
   }
 }
 
-module.exports = { UP_NEXT_STATUSES, isUpNext, legacyOrder, orderBacklog, writeBacklog };
+module.exports = { isUpNext, legacyOrder, orderBacklog, writeBacklog };

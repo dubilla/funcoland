@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 // eslint-disable-next-line no-unused-vars
 import { addGameToUserCollection, updateGameProgress } from '@/lib/services/gameService';
 import prisma from '@/lib/db';
+import { ACTIVE_STATUSES, GAME_STATUSES } from '@/lib/utils/gameStatus';
 
 // Add a game to user's collection
 export async function POST(request) {
@@ -45,8 +46,12 @@ export async function GET(request) {
 
     const where = { userId };
     if (status) {
-      where.status = status;
+      if (!GAME_STATUSES.includes(status)) {
+        return NextResponse.json({ error: 'Invalid game status' }, { status: 400 });
+      }
+      where.status = status === 'BACKLOG' ? { notIn: ACTIVE_STATUSES } : status;
     }
+    if (searchParams.get('system') === 'none') where.systems = { none: {} };
 
     const userGames = await prisma.userGame.findMany({
       where,

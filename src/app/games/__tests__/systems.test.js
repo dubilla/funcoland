@@ -4,10 +4,13 @@ import userEvent from "@testing-library/user-event";
 import GamesPage from "../page";
 import useSystems from "@/lib/hooks/useSystems";
 
+const mockPush = jest.fn();
+let mockSearchParams = "";
+
 jest.mock("@/lib/hooks/useSystems");
 jest.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(mockSearchParams),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 const system = { id: randomUUID(), name: "Steam Deck", position: 0 };
@@ -21,6 +24,7 @@ const games = ["Celeste", "Hades"].map(title => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockSearchParams = "";
   useSystems.mockReturnValue({
     systems: [system],
     loading: false,
@@ -146,5 +150,39 @@ it("keeps the collection usable with a prompt when no systems exist", async () =
     "href",
     "/systems"
   );
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "No system yet" })).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: "Select all shown" })).not.toBeInTheDocument();
+});
+
+it("combines the no-system filter with backlog status, including legacy statuses", async () => {
+  mockSearchParams = "status=BACKLOG&system=none";
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ userGames: [
+    { ...games[0], status: "WISHLIST" },
+    { ...games[1], systems: [{ systemId: system.id, system }] },
+    { ...games[1], id: randomUUID(), status: "COMPLETED", game: { title: "Finished" } },
+  ] }) });
+  render(<GamesPage />);
+
+  const card = await screen.findByRole("link", { name: /Celeste/ });
+  expect(within(card).getByText("No system yet")).toBeInTheDocument();
+  expect(within(card).getByText("BACKLOG")).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Hades" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Finished" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /wishlist/i })).not.toBeInTheDocument();
+});
+
+it("preserves the status when toggling the no-system filter and preserves the system filter when changing status", async () => {
+  const user = userEvent.setup();
+  mockSearchParams = "status=BACKLOG";
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ userGames: games }) });
+  const view = render(<GamesPage />);
+  await screen.findByRole("heading", { name: "Celeste" });
+  await user.click(screen.getByRole("checkbox", { name: "No system yet" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/games?status=BACKLOG&system=none", { scroll: false });
+  mockSearchParams = "status=BACKLOG&system=none";
+  view.rerender(<GamesPage />);
+  await user.click(screen.getByRole("button", { name: "COMPLETED" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/games?status=COMPLETED&system=none", { scroll: false });
+  await user.click(screen.getByRole("checkbox", { name: "No system yet" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/games?status=BACKLOG", { scroll: false });
 });

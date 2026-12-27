@@ -35,6 +35,7 @@ export default function GameSystemsEditor({ userGame, onUpdate }) {
 
   return (
     <form onSubmit={save} className="border-t border-gray-800 pt-5 space-y-3">
+      {!userGame.systems?.length && <p className="text-pretty text-sm text-gray-400">No system yet</p>}
       <SystemCheckboxes systems={systems} selectedIds={selectedIds} onChange={ids => { setSelectedIds(ids); setSaved(false); }} loading={loading} error={error} onRetry={reload} disabled={saving} />
       {saveError && <p role="alert" className="text-sm text-red-400">{saveError}</p>}
       {saved && <p role="status" className="text-sm text-cyan-400">Systems saved.</p>}

@@ -1,30 +1,18 @@
 // Game service for interacting with games across different APIs and our database
-import { GameStatus } from '@prisma/client';
+import { GAME_STATUSES, normalizeStatus, STATE_TRANSITIONS } from '../utils/gameStatus';
+export { STATE_TRANSITIONS } from '../utils/gameStatus';
 import * as igdbApi from '../api/igdb';
 import * as hltbApi from '../api/hltb';
 import prisma from '../db';
 import { writeBacklog } from './backlogService';
 import { validateSystemOwnership, validateIds, systemError } from './systemService';
 
-// State machine: defines valid transitions from each state
-export const STATE_TRANSITIONS = {
-  WISHLIST: ['BACKLOG', 'CURRENTLY_PLAYING'],
-  BACKLOG: ['WISHLIST', 'CURRENTLY_PLAYING'],
-  CURRENTLY_PLAYING: ['BACKLOG', 'COMPLETED', 'ABANDONED'],
-  COMPLETED: ['CURRENTLY_PLAYING'],
-  ABANDONED: ['BACKLOG', 'CURRENTLY_PLAYING'],
-};
-
 export function isValidTransition(fromStatus, toStatus) {
-  if (fromStatus === toStatus) {
-    return false;
-  }
-  const allowedTransitions = STATE_TRANSITIONS[fromStatus];
-  return allowedTransitions ? allowedTransitions.includes(toStatus) : false;
+  return GAME_STATUSES.includes(toStatus) && getValidTransitions(fromStatus).includes(toStatus);
 }
 
 export function getValidTransitions(fromStatus) {
-  return STATE_TRANSITIONS[fromStatus] || [];
+  return STATE_TRANSITIONS[normalizeStatus(fromStatus)];
 }
 
 /**
@@ -128,7 +116,7 @@ export async function addGameFromIgdb(igdbId) {
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
   const { queueId, status = 'BACKLOG', systemIds } = options;
-  if (!Object.values(GameStatus).includes(status)) throw systemError('Invalid game status');
+  if (!GAME_STATUSES.includes(status)) throw systemError('Invalid game status');
   if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
   if (queueId) {
     const queue = await prisma.gameQueue.findFirst({ where: { id: queueId, userId } });

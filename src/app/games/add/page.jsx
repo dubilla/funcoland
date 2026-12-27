@@ -259,7 +259,6 @@ export default function AddGame() {
                       <option value="CURRENTLY_PLAYING">Currently Playing</option>
                       <option value="COMPLETED">Completed</option>
                       <option value="ABANDONED">Abandoned</option>
-                      <option value="WISHLIST">Wishlist</option>
                     </select>
                   </div>
 
