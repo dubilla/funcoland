@@ -1,14 +1,25 @@
 // Game service for interacting with games across different APIs and our database
-import { GAME_STATUSES, normalizeStatus, STATE_TRANSITIONS } from '../utils/gameStatus';
-export { STATE_TRANSITIONS } from '../utils/gameStatus';
-import * as igdbApi from '../api/igdb';
-import * as hltbApi from '../api/hltb';
-import prisma from '../db';
-import { writeBacklog } from './backlogService';
-import { validateSystemOwnership, validateIds, systemError } from './systemService';
+import {
+  GAME_STATUSES,
+  normalizeStatus,
+  STATE_TRANSITIONS,
+} from "../utils/gameStatus";
+export { STATE_TRANSITIONS } from "../utils/gameStatus";
+import * as igdbApi from "../api/igdb";
+import * as hltbApi from "../api/hltb";
+import prisma from "../db";
+import { writeBacklog } from "./backlogService";
+import {
+  validateSystemOwnership,
+  validateIds,
+  systemError,
+} from "./systemService";
 
 export function isValidTransition(fromStatus, toStatus) {
-  return GAME_STATUSES.includes(toStatus) && getValidTransitions(fromStatus).includes(toStatus);
+  return (
+    GAME_STATUSES.includes(toStatus) &&
+    getValidTransitions(fromStatus).includes(toStatus)
+  );
 }
 
 export function getValidTransitions(fromStatus) {
@@ -25,7 +36,7 @@ export async function searchGamesDbOnly(query) {
     where: {
       title: {
         contains: query,
-        mode: 'insensitive',
+        mode: "insensitive",
       },
     },
     take: 10,
@@ -38,30 +49,30 @@ export async function searchGamesDbOnly(query) {
  * @returns {Promise<Array>} - List of games from our database and external APIs
  */
 export async function searchGames(query) {
-  console.log('[gameService] searchGames called with query:', query);
+  console.log("[gameService] searchGames called with query:", query);
 
   // First check if we have these games in our database
   const dbGames = await searchGamesDbOnly(query);
 
-  console.log('[gameService] Database results:', dbGames.length);
+  console.log("[gameService] Database results:", dbGames.length);
 
   // If we have enough results, just return them
   if (dbGames.length >= 10) {
-    console.log('[gameService] Returning DB results only (10+ found)');
+    console.log("[gameService] Returning DB results only (10+ found)");
     return dbGames;
   }
 
   // Otherwise, search external API
-  console.log('[gameService] Calling IGDB API...');
+  console.log("[gameService] Calling IGDB API...");
   const igdbResults = await igdbApi.searchGames(query);
-  console.log('[gameService] IGDB raw results:', igdbResults.length);
+  console.log("[gameService] IGDB raw results:", igdbResults.length);
 
   // Map the results to our model
   const externalGames = igdbResults.map(igdbApi.mapIgdbGameToModel);
-  console.log('[gameService] Mapped external games:', externalGames.length);
+  console.log("[gameService] Mapped external games:", externalGames.length);
 
   const finalResults = [...dbGames, ...externalGames].slice(0, 20);
-  console.log('[gameService] Final results:', finalResults.length);
+  console.log("[gameService] Final results:", finalResults.length);
   return finalResults; // Return at most 20 games
 }
 
@@ -75,7 +86,7 @@ export async function addGameFromIgdb(igdbId) {
   const existingGame = await prisma.game.findFirst({
     where: {
       apiId: String(igdbId),
-      apiSource: 'IGDB',
+      apiSource: "IGDB",
     },
   });
 
@@ -102,7 +113,7 @@ export async function addGameFromIgdb(igdbId) {
       data: fullGameData,
     });
   } catch (error) {
-    console.error('Error adding game from IGDB:', error);
+    console.error("Error adding game from IGDB:", error);
     throw new Error(`Failed to add game: ${error.message}`);
   }
 }
@@ -115,12 +126,14 @@ export async function addGameFromIgdb(igdbId) {
  * @returns {Promise<Object>} - The created user game
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
-  const { queueId, status = 'BACKLOG', systemIds } = options;
-  if (!GAME_STATUSES.includes(status)) throw systemError('Invalid game status');
+  const { queueId, status = "BACKLOG", systemIds, playingOnId } = options;
+  if (!GAME_STATUSES.includes(status)) throw systemError("Invalid game status");
   if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
   if (queueId) {
-    const queue = await prisma.gameQueue.findFirst({ where: { id: queueId, userId } });
-    if (!queue) throw systemError('Queue not found', 404);
+    const queue = await prisma.gameQueue.findFirst({
+      where: { id: queueId, userId },
+    });
+    if (!queue) throw systemError("Queue not found", 404);
   }
 
   // Check if user already has this game
@@ -134,7 +147,9 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
   });
 
   if (existingUserGame) {
-    throw Object.assign(systemError('Game is already in your library', 409), { userGameId: existingUserGame.id });
+    throw Object.assign(systemError("Game is already in your library", 409), {
+      userGameId: existingUserGame.id,
+    });
   }
 
   // Calculate queue position if adding to a queue
@@ -142,36 +157,41 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
   if (queueId) {
     const gamesInQueue = await prisma.userGame.findMany({
       where: { queueId },
-      orderBy: { queuePosition: 'desc' },
+      orderBy: { queuePosition: "desc" },
       take: 1,
     });
 
-    queuePosition = gamesInQueue.length > 0
-      ? (gamesInQueue[0].queuePosition || 0) + 1
-      : 0;
+    queuePosition =
+      gamesInQueue.length > 0 ? (gamesInQueue[0].queuePosition || 0) + 1 : 0;
   }
 
   // Create new user game
   try {
     return await writeBacklog(prisma, userId, {
-      type: 'create',
+      type: "create",
       data: {
         userId,
         gameId,
         status,
+        ...(playingOnId !== undefined && { playingOnId }),
         ...(queueId && { queueId }),
         ...(queuePosition !== null && { queuePosition }),
         ...(systemIds !== undefined && {
           systems: { create: systemIds.map(systemId => ({ systemId })) },
         }),
       },
-      include: { systems: { include: { system: true } } },
+      include: { playingOn: true, systems: { include: { system: true } } },
     });
   } catch (error) {
-    if (error.code === 'P2002') {
-      const existing = await prisma.userGame.findUnique({ where: { userId_gameId: { userId, gameId } } });
+    if (error.code === "P2002") {
+      const existing = await prisma.userGame.findUnique({
+        where: { userId_gameId: { userId, gameId } },
+      });
       if (existing) {
-        throw Object.assign(systemError('Game is already in your library', 409), { userGameId: existing.id });
+        throw Object.assign(
+          systemError("Game is already in your library", 409),
+          { userGameId: existing.id }
+        );
       }
     }
     throw error;
@@ -185,7 +205,12 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
  * @param {string} status - Game status
  * @returns {Promise<Object>} - The updated user game
  */
-export async function updateGameProgress(userGameId, progressPercent, status, userId) {
+export async function updateGameProgress(
+  userGameId,
+  progressPercent,
+  status,
+  userId
+) {
   let data = {};
 
   if (progressPercent !== undefined) {
@@ -196,14 +221,14 @@ export async function updateGameProgress(userGameId, progressPercent, status, us
     data.status = status;
 
     // Set started/completed dates based on status
-    if (status === 'CURRENTLY_PLAYING' && !data.startedAt) {
+    if (status === "CURRENTLY_PLAYING" && !data.startedAt) {
       data.startedAt = new Date();
-    } else if (status === 'COMPLETED' && !data.completedAt) {
+    } else if (status === "COMPLETED" && !data.completedAt) {
       data.completedAt = new Date();
     }
   }
 
-  return writeBacklog(prisma, userId, { type: 'update', id: userGameId, data });
+  return writeBacklog(prisma, userId, { type: "update", id: userGameId, data });
 }
 
 /**
@@ -219,7 +244,7 @@ export async function transitionUserGameState(userGameId, newStatus, userId) {
   });
 
   if (!userId || !userGame || userGame.userId !== userId) {
-    throw new Error('Game not found');
+    throw new Error("Game not found");
   }
 
   const currentStatus = userGame.status;
@@ -227,20 +252,23 @@ export async function transitionUserGameState(userGameId, newStatus, userId) {
   if (!isValidTransition(currentStatus, newStatus)) {
     const allowed = getValidTransitions(currentStatus);
     throw new Error(
-      `Invalid transition from ${currentStatus} to ${newStatus}. Allowed: ${allowed.join(', ')}`
+      `Invalid transition from ${currentStatus} to ${newStatus}. Allowed: ${allowed.join(", ")}`
     );
   }
 
   const data = { status: newStatus };
 
-  if (newStatus === 'CURRENTLY_PLAYING' && !userGame.startedAt) {
+  if (newStatus === "CURRENTLY_PLAYING" && !userGame.startedAt) {
     data.startedAt = new Date();
-  } else if (newStatus === 'COMPLETED' && !userGame.completedAt) {
+  } else if (newStatus === "COMPLETED" && !userGame.completedAt) {
     data.completedAt = new Date();
   }
 
   return writeBacklog(prisma, userId, {
-    type: 'update', id: userGameId, expectedStatus: currentStatus, data,
+    type: "update",
+    id: userGameId,
+    expectedStatus: currentStatus,
+    data,
     include: {
       game: true,
       queue: true,
@@ -262,7 +290,7 @@ export async function getUserQueues(userId) {
           game: true,
         },
         orderBy: {
-          queuePosition: 'asc',
+          queuePosition: "asc",
         },
       },
     },
@@ -276,7 +304,7 @@ export async function getUserQueues(userId) {
  * @param {string} description - Queue description
  * @returns {Promise<Object>} - The created queue
  */
-export async function createGameQueue(userId, name, description = '') {
+export async function createGameQueue(userId, name, description = "") {
   // Check if user already has a queue with this name
   const existingQueue = await prisma.gameQueue.findUnique({
     where: {
@@ -314,17 +342,28 @@ export async function createGameQueue(userId, name, description = '') {
  * @returns {Promise<boolean>} - Success indicator
  */
 export async function reorderQueueGames(userId, queueId, gameOrders) {
-  if (!Array.isArray(gameOrders) || gameOrders.some(order =>
-    !order || !Number.isInteger(order.position) || order.position < 0
-  )) {
-    throw systemError('Game orders must have non-negative integer positions');
+  if (
+    !Array.isArray(gameOrders) ||
+    gameOrders.some(
+      order => !order || !Number.isInteger(order.position) || order.position < 0
+    )
+  ) {
+    throw systemError("Game orders must have non-negative integer positions");
   }
-  const ids = validateIds(gameOrders.map(order => order.id), 'Game IDs');
+  const ids = validateIds(
+    gameOrders.map(order => order.id),
+    "Game IDs"
+  );
   return prisma.$transaction(async db => {
-    const queue = await db.gameQueue.findFirst({ where: { id: queueId, userId } });
-    if (!queue) throw systemError('Queue not found', 404);
-    const count = await db.userGame.count({ where: { id: { in: ids }, userId, queueId } });
-    if (count !== ids.length) throw systemError('Game not found in this queue', 400);
+    const queue = await db.gameQueue.findFirst({
+      where: { id: queueId, userId },
+    });
+    if (!queue) throw systemError("Queue not found", 404);
+    const count = await db.userGame.count({
+      where: { id: { in: ids }, userId, queueId },
+    });
+    if (count !== ids.length)
+      throw systemError("Game not found in this queue", 400);
     for (const { id, position } of gameOrders) {
       await db.userGame.update({
         where: { id, userId, queueId },
@@ -345,7 +384,7 @@ export async function addTagToUserGame(userGameId, tag) {
   const normalizedTag = tag.toLowerCase().trim();
 
   if (!normalizedTag) {
-    throw new Error('Tag cannot be empty');
+    throw new Error("Tag cannot be empty");
   }
 
   return prisma.userGameTag.create({
@@ -384,7 +423,7 @@ export async function getTagsForUserGame(userGameId) {
   const tags = await prisma.userGameTag.findMany({
     where: { userGameId },
     select: { tag: true },
-    orderBy: { tag: 'asc' },
+    orderBy: { tag: "asc" },
   });
 
   return tags.map(t => t.tag);
@@ -402,9 +441,9 @@ export async function getAllUserTags(userId) {
         userId,
       },
     },
-    distinct: ['tag'],
+    distinct: ["tag"],
     select: { tag: true },
-    orderBy: { tag: 'asc' },
+    orderBy: { tag: "asc" },
   });
 
   return tags.map(t => t.tag);
@@ -453,7 +492,12 @@ export async function findUserGamesByTags(userId, tags) {
  * @param {Array<string>} filterTags - Tags to filter by
  * @returns {Promise<Object>} - The created queue with matching games
  */
-export async function createGameQueueWithFilters(userId, name, description = '', filterTags = []) {
+export async function createGameQueueWithFilters(
+  userId,
+  name,
+  description = "",
+  filterTags = []
+) {
   // Check if user already has a queue with this name
   const existingQueue = await prisma.gameQueue.findUnique({
     where: {
@@ -473,7 +517,9 @@ export async function createGameQueueWithFilters(userId, name, description = '',
     where: { userId },
   });
 
-  const normalizedTags = filterTags.map(t => t.toLowerCase().trim()).filter(Boolean);
+  const normalizedTags = filterTags
+    .map(t => t.toLowerCase().trim())
+    .filter(Boolean);
 
   // Create the queue
   const queue = await prisma.gameQueue.create({
@@ -512,7 +558,7 @@ export async function createGameQueueWithFilters(userId, name, description = '',
           tags: true,
         },
         orderBy: {
-          queuePosition: 'asc',
+          queuePosition: "asc",
         },
       },
     },
@@ -542,10 +588,7 @@ export async function findNewQueueMatches(queueId) {
   const matchingGames = await prisma.userGame.findMany({
     where: {
       userId: queue.userId,
-      OR: [
-        { queueId: null },
-        { queueId: { not: queueId } },
-      ],
+      OR: [{ queueId: null }, { queueId: { not: queueId } }],
       AND: queue.filterTags.map(tag => ({
         tags: {
           some: {
