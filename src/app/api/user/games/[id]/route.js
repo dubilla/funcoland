@@ -5,6 +5,7 @@ import {
   getValidTransitions,
 } from '@/lib/services/gameService';
 import prisma from '@/lib/db';
+import { writeBacklog } from '@/lib/services/backlogService';
 import { authOptions } from '@/lib/auth';
 import { validateSystemOwnership } from '@/lib/services/systemService';
 
@@ -141,10 +142,13 @@ export async function PATCH(request, { params }) {
 
     // Update if there's anything to update
     if (Object.keys(updateData).length > 0) {
-      await prisma.userGame.update({
-        where: { id },
-        data: updateData,
-      });
+      if (updateData.status) {
+        await writeBacklog(prisma, session.user.id, {
+          type: 'update', id, expectedStatus: userGame.status, data: updateData,
+        });
+      } else {
+        await prisma.userGame.update({ where: { id }, data: updateData });
+      }
     }
 
     // Get the full user game with related data for the response

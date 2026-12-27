@@ -3,6 +3,7 @@ import { GameStatus } from '@prisma/client';
 import * as igdbApi from '../api/igdb';
 import * as hltbApi from '../api/hltb';
 import prisma from '../db';
+import { writeBacklog } from './backlogService';
 import { validateSystemOwnership, validateIds, systemError } from './systemService';
 
 // State machine: defines valid transitions from each state
@@ -164,7 +165,8 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
 
   // Create new user game
   try {
-    return await prisma.userGame.create({
+    return await writeBacklog(prisma, userId, {
+      type: 'create',
       data: {
         userId,
         gameId,
@@ -195,7 +197,7 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
  * @param {string} status - Game status
  * @returns {Promise<Object>} - The updated user game
  */
-export async function updateGameProgress(userGameId, progressPercent, status) {
+export async function updateGameProgress(userGameId, progressPercent, status, userId) {
   let data = {};
 
   if (progressPercent !== undefined) {
@@ -213,10 +215,7 @@ export async function updateGameProgress(userGameId, progressPercent, status) {
     }
   }
 
-  return prisma.userGame.update({
-    where: { id: userGameId },
-    data,
-  });
+  return writeBacklog(prisma, userId, { type: 'update', id: userGameId, data });
 }
 
 /**
@@ -225,13 +224,13 @@ export async function updateGameProgress(userGameId, progressPercent, status) {
  * @param {string} newStatus - Target status
  * @returns {Promise<Object>} - The updated user game or error
  */
-export async function transitionUserGameState(userGameId, newStatus) {
+export async function transitionUserGameState(userGameId, newStatus, userId) {
   const userGame = await prisma.userGame.findUnique({
-    where: { id: userGameId },
-    select: { status: true, startedAt: true, completedAt: true },
+    where: { id: userGameId, userId },
+    select: { userId: true, status: true, startedAt: true, completedAt: true },
   });
 
-  if (!userGame) {
+  if (!userId || !userGame || userGame.userId !== userId) {
     throw new Error('Game not found');
   }
 
@@ -252,9 +251,8 @@ export async function transitionUserGameState(userGameId, newStatus) {
     data.completedAt = new Date();
   }
 
-  return prisma.userGame.update({
-    where: { id: userGameId },
-    data,
+  return writeBacklog(prisma, userId, {
+    type: 'update', id: userGameId, expectedStatus: currentStatus, data,
     include: {
       game: true,
       queue: true,

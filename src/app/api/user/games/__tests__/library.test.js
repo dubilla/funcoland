@@ -13,6 +13,7 @@ jest.mock('@/lib/api/hltb', () => ({}));
 let user, gameId;
 beforeEach(() => {
   resetPrismaMocks(prisma);
+  prisma.userGame.findMany.mockResolvedValue([]);
   user = { id: randomUUID() };
   gameId = randomUUID();
   mockAuthenticatedSession(user);

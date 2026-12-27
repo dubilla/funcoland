@@ -48,6 +48,9 @@ export default function Header() {
                 <Link href="/systems" className="cursor-pointer text-gray-700 hover:text-blue-600">
                   Systems
                 </Link>
+                <Link href="/backlog" className="cursor-pointer text-gray-700 hover:text-blue-600">
+                  Backlog
+                </Link>
                 <Link href="/queues" className="text-gray-700 hover:text-blue-600">
                   Queues
                 </Link>
@@ -155,6 +158,13 @@ export default function Header() {
                   onClick={() => setMenuOpen(false)}
                 >
                   My Games
+                </Link>
+                <Link
+                  href="/backlog"
+                  className="cursor-pointer block px-4 py-2 text-gray-700 hover:bg-gray-100"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Backlog
                 </Link>
                 <Link
                   href="/queues"

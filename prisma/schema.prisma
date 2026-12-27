@@ -70,6 +70,7 @@ model UserGame {
   notes           String?
   rating          Int?        // 1-10
   queueId         String?
+  backlogPosition Int?
   queuePosition   Int?
   customMainTime  Int?        // User override for main story time (minutes)
   customCompletionTime Int?   // User override for completionist time (minutes)
@@ -84,6 +85,7 @@ model UserGame {
   updatedAt       DateTime    @updatedAt
 
   @@unique([userId, gameId])
+  @@index([userId, backlogPosition])
 }
 
 model UserGameTag {

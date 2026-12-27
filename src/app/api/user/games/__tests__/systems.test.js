@@ -14,6 +14,7 @@ jest.mock('@/lib/api/hltb', () => ({}));
 let user, game, systemIds;
 beforeEach(() => {
   resetPrismaMocks(prisma);
+  prisma.userGame.findMany.mockResolvedValue([]);
   user = { id: randomUUID(), email: 'test@example.com' };
   game = { id: randomUUID(), gameId: randomUUID(), userId: user.id, status: 'BACKLOG' };
   systemIds = [randomUUID()];
@@ -54,7 +55,7 @@ it('updates selected systems alongside a status transition and other fields', as
   expect(response.status).toBe(200);
   expect(prisma.userGame.update).toHaveBeenCalledTimes(1);
   expect(prisma.userGame.update).toHaveBeenCalledWith({
-    where: { id: game.id },
+    where: { id: game.id, userId: user.id },
     data: expect.objectContaining({
       status: 'CURRENTLY_PLAYING', customMainTime: 60, startedAt: expect.any(Date),
       systems: { deleteMany: {}, create: [{ systemId: systemIds[0] }] },
