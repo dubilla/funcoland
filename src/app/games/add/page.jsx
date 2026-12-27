@@ -11,6 +11,7 @@ export default function AddGame() {
   const [systemIds, setSystemIds] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [existingUserGameId, setExistingUserGameId] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
   const [queueId, setQueueId] = useState('');
   const [status, setStatus] = useState('BACKLOG');
@@ -48,6 +49,7 @@ export default function AddGame() {
   const handleGameSelect = (game) => {
     setSelectedGame(game);
     setError(null);
+    setExistingUserGameId(null);
     setSuccessMessage('');
   };
 
@@ -68,6 +70,7 @@ export default function AddGame() {
 
     setIsLoading(true);
     setError(null);
+    setExistingUserGameId(null);
     setSuccessMessage('');
 
     try {
@@ -84,11 +87,15 @@ export default function AddGame() {
         }),
       });
 
+      const data = await res.json();
+      if (res.status === 409 && data.userGameId) {
+        setExistingUserGameId(data.userGameId);
+        setError(`${selectedGame.title} is already in your library.`);
+        return;
+      }
       if (!res.ok) {
         throw new Error('Failed to add game to collection');
       }
-
-      const data = await res.json();
 
       // Add to list of successfully added games
       setAddedGames(prev => [
@@ -275,8 +282,13 @@ export default function AddGame() {
                   <SystemCheckboxes systems={systems} selectedIds={systemIds} onChange={setSystemIds} loading={systemsLoading} error={systemsError} onRetry={reloadSystems} disabled={isLoading} />
 
                   {error && (
-                    <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm py-3 px-4 rounded-lg">
+                    <div role="alert" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm py-3 px-4 rounded-lg">
                       {error}
+                      {existingUserGameId && (
+                        <Link href={`/games/${existingUserGameId}/edit`} className="cursor-pointer block mt-2 text-cyan-400 hover:text-cyan-300 underline">
+                          View game in your library →
+                        </Link>
+                      )}
                     </div>
                   )}
 

@@ -30,6 +30,11 @@ export async function PATCH(request, { params }) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 });
     }
 
+    // Reorder games if provided
+    if (gameOrders !== undefined) {
+      await reorderQueueGames(session.user.id, id, gameOrders);
+    }
+
     // Update queue info if provided
     if (name || description !== undefined) {
       await prisma.gameQueue.update({
@@ -39,11 +44,6 @@ export async function PATCH(request, { params }) {
           ...(description !== undefined && { description }),
         },
       });
-    }
-
-    // Reorder games if provided
-    if (gameOrders && gameOrders.length > 0) {
-      await reorderQueueGames(id, gameOrders);
     }
 
     // Get updated queue
@@ -64,7 +64,7 @@ export async function PATCH(request, { params }) {
     return NextResponse.json({ queue: updatedQueue });
   } catch (error) {
     console.error('Error updating queue:', error);
-    return NextResponse.json({ error: 'Failed to update queue' }, { status: 500 });
+    return NextResponse.json({ error: error.status ? error.message : 'Failed to update queue' }, { status: error.status || 500 });
   }
 }
 
