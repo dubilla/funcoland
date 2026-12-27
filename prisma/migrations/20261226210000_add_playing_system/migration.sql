@@ -1,0 +1,3 @@
+ALTER TABLE "UserGame" ADD COLUMN "playingOnId" TEXT;
+
+ALTER TABLE "UserGame" ADD CONSTRAINT "UserGame_playingOnId_fkey" FOREIGN KEY ("playingOnId") REFERENCES "System"("id") ON DELETE SET NULL ON UPDATE CASCADE;

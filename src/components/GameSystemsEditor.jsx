@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSystems from '@/lib/hooks/useSystems';
 import SystemCheckboxes from './SystemCheckboxes';
 
@@ -10,6 +10,10 @@ export default function GameSystemsEditor({ userGame, onUpdate }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setSelectedIds((userGame.systems || []).map(item => item.systemId));
+  }, [userGame.id, userGame.systems]);
 
   async function save(event) {
     event.preventDefault();

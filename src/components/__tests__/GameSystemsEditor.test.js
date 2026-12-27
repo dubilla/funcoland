@@ -58,6 +58,36 @@ it("loads saved systems, saves a changed selection and restores it on remount", 
   expect(screen.getByRole("checkbox", { name: "Switch" })).toBeChecked();
 });
 
+it("selects a newly added playing system when the saved game changes", async () => {
+  const user = userEvent.setup();
+  const userGame = { id: randomUUID(), systems: [{ systemId: systems[0].id }] };
+  const updatedGame = {
+    ...userGame,
+    playingOnId: systems[1].id,
+    systems: systems.map(system => ({ systemId: system.id })),
+  };
+  const onUpdate = jest.fn();
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ userGame: updatedGame }),
+  });
+  const { rerender } = render(
+    <GameSystemsEditor userGame={userGame} onUpdate={onUpdate} />
+  );
+
+  expect(screen.getByRole("checkbox", { name: "Switch" })).not.toBeChecked();
+  rerender(<GameSystemsEditor userGame={updatedGame} onUpdate={onUpdate} />);
+
+  expect(screen.getByRole("checkbox", { name: "Steam Deck" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Switch" })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Save Systems" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("Systems saved.");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    systemIds: systems.map(system => system.id),
+  });
+});
+
 it("allows clearing every system from a game", async () => {
   const user = userEvent.setup();
   const userGame = { id: randomUUID(), systems: [{ systemId: systems[0].id }] };

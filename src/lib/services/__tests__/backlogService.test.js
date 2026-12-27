@@ -426,3 +426,155 @@ describe("backlog position backfill", () => {
     );
   });
 });
+
+describe("playing system selection", () => {
+  const setup = (available = [], overrides = {}) => {
+    const userId = randomUUID();
+    const row = game(userId, {
+      playingOnId: null,
+      systems: available.map(systemId => ({ systemId })),
+      ...overrides,
+    });
+    const state = client([row]);
+    const owned = [...available, randomUUID()];
+    state.db.system.count.mockImplementation(async ({ where }) => {
+      const requested = typeof where.id === "string" ? [where.id] : where.id.in;
+      return where.userId === userId
+        ? requested.filter(id => owned.includes(id)).length
+        : 0;
+    });
+    const update = data =>
+      writeBacklog(state.db, userId, { type: "update", id: row.id, data });
+    return { ...state, userId, row, owned, update };
+  };
+
+  it("automatically selects the only available system and persists it across writes", async () => {
+    const systemId = randomUUID();
+    const { update, games } = setup([systemId]);
+    await update({ status: "CURRENTLY_PLAYING" });
+    await update({ progressPercent: 20 });
+    expect(games[0]).toMatchObject({
+      status: "CURRENTLY_PLAYING",
+      playingOnId: systemId,
+      progressPercent: 20,
+    });
+  });
+
+  it("requires an explicit system when starting with several available systems", async () => {
+    const available = [randomUUID(), randomUUID()];
+    const { update, db } = setup(available);
+    await expect(update({ status: "CURRENTLY_PLAYING" })).rejects.toMatchObject(
+      { status: 400 }
+    );
+    await expect(
+      update({ status: "CURRENTLY_PLAYING", playingOnId: null })
+    ).rejects.toMatchObject({ status: 400 });
+    expect(db.userGame.update).not.toHaveBeenCalled();
+    await expect(
+      update({ status: "CURRENTLY_PLAYING", playingOnId: available[1] })
+    ).resolves.toMatchObject({ playingOnId: available[1] });
+  });
+
+  it("allows starting with no availability and skipping the system", async () => {
+    const { update } = setup();
+    await expect(
+      update({ status: "CURRENTLY_PLAYING" })
+    ).resolves.toMatchObject({ playingOnId: null });
+  });
+
+  it("adds availability when selecting an owned system while starting or already playing", async () => {
+    for (const status of ["BACKLOG", "CURRENTLY_PLAYING"]) {
+      const { update, owned, db } = setup([], { status });
+      const playingOnId = owned[0];
+      await update({ status: "CURRENTLY_PLAYING", playingOnId });
+      expect(db.userGame.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            playingOnId,
+            systems: { create: [{ systemId: playingOnId }] },
+          }),
+        })
+      );
+    }
+  });
+
+  it("rejects another user’s system before writing any changes", async () => {
+    const { update, db } = setup();
+    await expect(
+      update({ status: "CURRENTLY_PLAYING", playingOnId: randomUUID() })
+    ).rejects.toMatchObject({ status: 404 });
+    expect(db.userGame.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid playing system values and selection on a game outside Now Playing", async () => {
+    const { update, owned } = setup();
+    await expect(update({ playingOnId: owned[0] })).rejects.toMatchObject({
+      status: 400,
+    });
+    for (const playingOnId of [42, "", {}]) {
+      await expect(
+        update({ status: "CURRENTLY_PLAYING", playingOnId })
+      ).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it.each(["BACKLOG", "COMPLETED", "ABANDONED"])(
+    "clears the playing system when moving to %s",
+    async status => {
+      const playingOnId = randomUUID();
+      const { update } = setup([playingOnId], {
+        status: "CURRENTLY_PLAYING",
+        playingOnId,
+      });
+      await expect(update({ status })).resolves.toMatchObject({
+        status,
+        playingOnId: null,
+      });
+    }
+  );
+
+  it("preserves a legacy playing game without selecting its only available system", async () => {
+    const { update } = setup([randomUUID()], { status: "CURRENTLY_PLAYING" });
+    await expect(update({ progressPercent: 30 })).resolves.toMatchObject({
+      playingOnId: null,
+    });
+  });
+
+  it("keeps the chosen system available when replacing availability", async () => {
+    const playingOnId = randomUUID();
+    const { update, db } = setup([playingOnId], {
+      status: "CURRENTLY_PLAYING",
+      playingOnId,
+    });
+    await update({ systems: { deleteMany: {}, create: [] } });
+    expect(db.userGame.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          systems: { deleteMany: {}, create: [{ systemId: playingOnId }] },
+        },
+      })
+    );
+  });
+
+  it("applies the same automatic selection and foreign-system rejection when creating a playing game", async () => {
+    const { db, userId, owned } = setup();
+    const systemId = owned[0];
+    await expect(
+      writeBacklog(db, userId, {
+        type: "create",
+        data: {
+          status: "CURRENTLY_PLAYING",
+          systems: { create: [{ systemId }] },
+        },
+      })
+    ).resolves.toMatchObject({ playingOnId: systemId });
+    db.userGame.create.mockClear();
+    await expect(
+      writeBacklog(db, userId, {
+        type: "create",
+        data: { status: "CURRENTLY_PLAYING", playingOnId: randomUUID() },
+      })
+    ).rejects.toMatchObject({ status: 404 });
+    expect(db.userGame.create).not.toHaveBeenCalled();
+  });
+});

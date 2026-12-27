@@ -70,6 +70,8 @@ model UserGame {
   notes           String?
   rating          Int?        // 1-10
   queueId         String?
+  playingOnId     String?
+  playingOn       System?     @relation("PlayingOn", fields: [playingOnId], references: [id], onDelete: SetNull)
   backlogPosition Int?
   queuePosition   Int?
   customMainTime  Int?        // User override for main story time (minutes)
@@ -129,6 +131,7 @@ model System {
   position  Int
   user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
   games     UserGameSystem[]
+  playingGames UserGame[] @relation("PlayingOn")
 
   @@unique([userId, name])
 }

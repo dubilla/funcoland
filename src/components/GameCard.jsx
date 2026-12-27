@@ -1,41 +1,47 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import Image from 'next/image';
-import TagInput from './TagInput';
+import { useState, useEffect } from "react";
+import Image from "next/image";
+import TagInput from "./TagInput";
+import PlayingSystemControl from "./PlayingSystemControl";
 
-import { normalizeStatus, STATE_TRANSITIONS } from '@/lib/utils/gameStatus';
+import { normalizeStatus, STATE_TRANSITIONS } from "@/lib/utils/gameStatus";
 
 const statusConfig = {
   BACKLOG: {
-    label: 'Backlog',
-    emoji: '',
-    colors: 'bg-gray-200 text-gray-800',
-    buttonColors: 'bg-gray-100 hover:bg-gray-200 text-gray-700',
+    label: "Backlog",
+    emoji: "",
+    colors: "bg-gray-200 text-gray-800",
+    buttonColors: "bg-gray-100 hover:bg-gray-200 text-gray-700",
   },
   CURRENTLY_PLAYING: {
-    label: 'Playing',
-    emoji: '',
-    colors: 'bg-green-200 text-green-800',
-    buttonColors: 'bg-green-100 hover:bg-green-200 text-green-700',
+    label: "Playing",
+    emoji: "",
+    colors: "bg-green-200 text-green-800",
+    buttonColors: "bg-green-100 hover:bg-green-200 text-green-700",
   },
   COMPLETED: {
-    label: 'Completed',
-    emoji: '',
-    colors: 'bg-blue-200 text-blue-800',
-    buttonColors: 'bg-blue-100 hover:bg-blue-200 text-blue-700',
+    label: "Completed",
+    emoji: "",
+    colors: "bg-blue-200 text-blue-800",
+    buttonColors: "bg-blue-100 hover:bg-blue-200 text-blue-700",
     isTerminal: true,
   },
   ABANDONED: {
-    label: 'Abandoned',
-    emoji: '',
-    colors: 'bg-red-200 text-red-800',
-    buttonColors: 'bg-red-100 hover:bg-red-200 text-red-700',
+    label: "Abandoned",
+    emoji: "",
+    colors: "bg-red-200 text-red-800",
+    buttonColors: "bg-red-100 hover:bg-red-200 text-red-700",
     isTerminal: true,
   },
 };
 
-export default function GameCard({ userGame, onUpdate, onRemove, availableTags = [] }) {
+export default function GameCard({
+  userGame,
+  onUpdate,
+  onRemove,
+  availableTags = [],
+}) {
   const { id, game, progressPercent, queue, tags: initialTags } = userGame;
   const status = normalizeStatus(userGame.status);
   const [progress, setProgress] = useState(progressPercent);
@@ -50,26 +56,26 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
   useEffect(() => {
     // Extract tag strings from tag objects
     if (initialTags) {
-      setTags(initialTags.map(t => typeof t === 'string' ? t : t.tag));
+      setTags(initialTags.map(t => (typeof t === "string" ? t : t.tag)));
     }
   }, [initialTags]);
 
   const validTransitions = STATE_TRANSITIONS[status] || [];
 
-  const handleProgressChange = (e) => {
+  const handleProgressChange = e => {
     setProgress(parseInt(e.target.value, 10));
   };
 
-  const handleProgressSubmit = async (e) => {
+  const handleProgressSubmit = async e => {
     e.preventDefault();
     setIsUpdating(true);
     setError(null);
 
     try {
       const res = await fetch(`/api/user/games/${id}`, {
-        method: 'PATCH',
+        method: "PATCH",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({
           progressPercent: progress,
@@ -78,21 +84,21 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || 'Failed to update progress');
+        throw new Error(data.error || "Failed to update progress");
       }
 
       const data = await res.json();
       setIsProgressModalOpen(false);
       onUpdate(data.userGame);
     } catch (err) {
-      console.error('Error updating progress:', err);
+      console.error("Error updating progress:", err);
       setError(err.message);
     } finally {
       setIsUpdating(false);
     }
   };
 
-  const handleStateTransition = async (newStatus) => {
+  const handleStateTransition = async newStatus => {
     const config = statusConfig[newStatus];
 
     if (config?.isTerminal) {
@@ -104,24 +110,29 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
     await executeTransition(newStatus);
   };
 
-  const executeTransition = async (newStatus) => {
+  const executeTransition = async (
+    newStatus,
+    playingOnId,
+    propagateError = false
+  ) => {
     setIsUpdating(true);
     setError(null);
 
     try {
       const res = await fetch(`/api/user/games/${id}`, {
-        method: 'PATCH',
+        method: "PATCH",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
         body: JSON.stringify({
           status: newStatus,
+          ...(playingOnId !== undefined ? { playingOnId } : {}),
         }),
       });
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || 'Failed to update status');
+        throw new Error(data.error || "Failed to update status");
       }
 
       const data = await res.json();
@@ -129,8 +140,9 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
       setPendingTransition(null);
       onUpdate(data.userGame);
     } catch (err) {
-      console.error('Error updating status:', err);
+      console.error("Error updating status:", err);
       setError(err.message);
+      if (propagateError) throw err;
     } finally {
       setIsUpdating(false);
     }
@@ -150,7 +162,7 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
   const handleRemove = async () => {
     if (
       !window.confirm(
-        'Are you sure you want to remove this game from your collection?'
+        "Are you sure you want to remove this game from your collection?"
       )
     ) {
       return;
@@ -158,50 +170,50 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
 
     try {
       const res = await fetch(`/api/user/games/${id}`, {
-        method: 'DELETE',
+        method: "DELETE",
       });
 
       if (!res.ok) {
-        throw new Error('Failed to remove game');
+        throw new Error("Failed to remove game");
       }
 
       onRemove(id);
     } catch (err) {
-      console.error('Error removing game:', err);
+      console.error("Error removing game:", err);
     }
   };
 
-  const handleAddTag = async (tag) => {
+  const handleAddTag = async tag => {
     const res = await fetch(`/api/user/games/${id}/tags`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tag }),
     });
 
     if (!res.ok) {
       const data = await res.json();
-      throw new Error(data.error || 'Failed to add tag');
+      throw new Error(data.error || "Failed to add tag");
     }
 
     setTags(prev => [...prev, tag].sort());
   };
 
-  const handleRemoveTag = async (tag) => {
+  const handleRemoveTag = async tag => {
     try {
       const res = await fetch(`/api/user/games/${id}/tags`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tag }),
       });
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || 'Failed to remove tag');
+        throw new Error(data.error || "Failed to remove tag");
       }
 
       setTags(prev => prev.filter(t => t !== tag));
     } catch (err) {
-      console.error('Error removing tag:', err);
+      console.error("Error removing tag:", err);
     }
   };
 
@@ -215,7 +227,7 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
             src={game.coverImageUrl}
             alt={game.title}
             fill
-            style={{ objectFit: 'cover' }}
+            style={{ objectFit: "cover" }}
           />
         ) : (
           <div className="flex items-center justify-center h-full">
@@ -235,7 +247,9 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
           </span>
         </div>
 
-        {!userGame.systems?.length && <p className="mb-2 text-sm text-gray-600">No system yet</p>}
+        {!userGame.systems?.length && (
+          <p className="mb-2 text-sm text-gray-600">No system yet</p>
+        )}
 
         {queue && (
           <p className="text-sm text-gray-600 mb-2">Queue: {queue.name}</p>
@@ -245,7 +259,7 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
         <div className="mb-3">
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1 mb-2">
-              {tags.map((tag) => (
+              {tags.map(tag => (
                 <span
                   key={tag}
                   className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-100 text-indigo-800 text-xs rounded-full"
@@ -299,10 +313,42 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
 
         {error && <p className="text-red-600 text-xs mb-2">{error}</p>}
 
+        {status === "CURRENTLY_PLAYING" && (
+          <div className="mb-3">
+            <PlayingSystemControl
+              userGame={userGame}
+              onSave={async playingOnId => {
+                const res = await fetch(`/api/user/games/${id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ playingOnId }),
+                });
+                const data = await res.json();
+                if (!res.ok)
+                  throw new Error(data.error || "Failed to update system");
+                onUpdate(data.userGame);
+              }}
+            />
+          </div>
+        )}
+
         {/* State transition buttons */}
         <div className="flex flex-wrap gap-1 mb-3">
-          {validTransitions.map((targetStatus) => {
+          {validTransitions.map(targetStatus => {
             const targetConfig = statusConfig[targetStatus];
+            if (targetStatus === "CURRENTLY_PLAYING") {
+              return (
+                <PlayingSystemControl
+                  key={targetStatus}
+                  userGame={userGame}
+                  starting
+                  disabled={isUpdating}
+                  onSave={playingOnId =>
+                    executeTransition(targetStatus, playingOnId, true)
+                  }
+                />
+              );
+            }
             return (
               <button
                 key={targetStatus}
@@ -371,7 +417,7 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
                   disabled={isUpdating}
                   className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:bg-blue-400"
                 >
-                  {isUpdating ? 'Saving...' : 'Save'}
+                  {isUpdating ? "Saving..." : "Save"}
                 </button>
               </div>
             </form>
@@ -383,17 +429,19 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
       {isConfirmModalOpen && pendingTransition && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-lg max-w-md w-full p-6">
-            <h2 className="text-xl font-semibold mb-4">Confirm Status Change</h2>
+            <h2 className="text-xl font-semibold mb-4">
+              Confirm Status Change
+            </h2>
 
             <p className="text-gray-600 mb-6">
-              Are you sure you want to mark <strong>{game.title}</strong> as{' '}
+              Are you sure you want to mark <strong>{game.title}</strong> as{" "}
               <strong>{statusConfig[pendingTransition].label}</strong>?
-              {pendingTransition === 'COMPLETED' && (
+              {pendingTransition === "COMPLETED" && (
                 <span className="block mt-2 text-sm">
                   This will record your completion date.
                 </span>
               )}
-              {pendingTransition === 'ABANDONED' && (
+              {pendingTransition === "ABANDONED" && (
                 <span className="block mt-2 text-sm">
                   You can always return to this game later.
                 </span>
@@ -415,13 +463,13 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
                 onClick={handleConfirmTransition}
                 disabled={isUpdating}
                 className={`px-4 py-2 text-white rounded disabled:opacity-50 ${
-                  pendingTransition === 'COMPLETED'
-                    ? 'bg-blue-600 hover:bg-blue-700'
-                    : 'bg-red-600 hover:bg-red-700'
+                  pendingTransition === "COMPLETED"
+                    ? "bg-blue-600 hover:bg-blue-700"
+                    : "bg-red-600 hover:bg-red-700"
                 }`}
               >
                 {isUpdating
-                  ? 'Saving...'
+                  ? "Saving..."
                   : `Mark as ${statusConfig[pendingTransition].label}`}
               </button>
             </div>
