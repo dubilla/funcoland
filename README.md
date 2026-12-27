@@ -71,3 +71,34 @@ A modern web application built with Next.js for tracking and managing video game
 - `npm run build` - Build production application
 - `npm run start` - Start production server
 - `npm run lint` - Run ESLint
+
+## Backlog order deployment
+
+Apply the additive migration with `npx prisma migrate deploy` and regenerate the
+Prisma client before running the new app. `/backlog` shows all planned games in a
+single order, including wishlist games, while `/queues` keeps its existing order.
+Rows without a backlog position appear after positioned games: default queue,
+then custom queues oldest first (each by queue position), then unqueued games by
+creation date. A user's first reorder saves that displayed order. Starting,
+finishing, or abandoning removes a game from Up Next; returning a game puts it at
+the top. New games join the end.
+
+The backfill can run after deployment, including while older app instances still
+write unpositioned rows. Run it again after those instances stop to pick up any
+remaining rows. It preserves existing positions and adds normalized custom queue
+names as tags on every game in those queues, including completed games.
+
+```bash
+# Preview counts per user without writing
+node prisma/backfills/backlog-position.js
+
+# Fill missing positions and add queue-name tags
+node prisma/backfills/backlog-position.js --write
+```
+
+Both modes use a transaction per user. Repeated runs preserve existing positions
+and tags; default queues do not produce tags. These commands use `DATABASE_URL`
+from the process environment. Order mutations go through `writeBacklog` in
+`src/lib/services/backlogService.js`, with ownership checks and serializable
+transaction retries. Reorders specify a game, an anchor game, and `before` or
+`after` so future filters can operate on the same global order.
