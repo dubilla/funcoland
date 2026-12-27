@@ -23,6 +23,7 @@ export function createMockPrisma() {
     findFirst: jest.fn(),
     findMany: jest.fn(),
     create: jest.fn(),
+    createMany: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
     deleteMany: jest.fn(),
@@ -30,16 +31,19 @@ export function createMockPrisma() {
     upsert: jest.fn(),
   });
 
-  return {
+  const client = {
     user: createModelMock(),
     game: createModelMock(),
     userGame: createModelMock(),
     userGameTag: createModelMock(),
+    system: createModelMock(),
+    userGameSystem: createModelMock(),
     gameQueue: createModelMock(),
     session: createModelMock(),
     account: createModelMock(),
-    $transaction: jest.fn((callback) => callback()),
+    $transaction: jest.fn(callback => callback(client)),
   };
+  return client;
 }
 
 /**
@@ -68,8 +72,8 @@ export function mockPrismaError(model, method, error) {
  * @param {Object} prisma - The mocked Prisma client
  */
 export function resetPrismaMocks(prisma) {
-  const models = ['user', 'game', 'userGame', 'userGameTag', 'gameQueue', 'session', 'account'];
-  const methods = ['findUnique', 'findFirst', 'findMany', 'create', 'update', 'delete', 'deleteMany', 'count', 'upsert'];
+  const models = ['user', 'game', 'userGame', 'userGameTag', 'system', 'userGameSystem', 'gameQueue', 'session', 'account'];
+  const methods = ['findUnique', 'findFirst', 'findMany', 'create', 'createMany', 'update', 'delete', 'deleteMany', 'count', 'upsert'];
 
   for (const model of models) {
     if (prisma[model]) {
@@ -83,5 +87,6 @@ export function resetPrismaMocks(prisma) {
 
   if (prisma.$transaction) {
     prisma.$transaction.mockReset();
+    prisma.$transaction.mockImplementation(callback => callback(prisma));
   }
 }

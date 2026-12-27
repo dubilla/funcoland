@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import {
-  updateGameProgress,
-  transitionUserGameState,
   isValidTransition,
   getValidTransitions,
 } from '@/lib/services/gameService';
 import prisma from '@/lib/db';
 import { authOptions } from '@/lib/auth';
+import { validateSystemOwnership } from '@/lib/services/systemService';
 
 // Get a single user game
 export async function GET(request, { params }) {
@@ -25,6 +24,7 @@ export async function GET(request, { params }) {
       where: { id },
       include: {
         game: true,
+        systems: { include: { system: true } },
         queue: {
           select: {
             id: true,
@@ -65,12 +65,12 @@ export async function PATCH(request, { params }) {
 
   try {
     const { id } = params;
-    const { progressPercent, status, customMainTime, customCompletionTime, queueId } = await request.json();
+    const { progressPercent, status, customMainTime, customCompletionTime, queueId, systemIds } = await request.json();
 
     // Verify this game belongs to the current user
     const userGame = await prisma.userGame.findUnique({
       where: { id },
-      select: { userId: true, status: true },
+      select: { userId: true, status: true, startedAt: true, completedAt: true },
     });
 
     if (!userGame) {
@@ -94,38 +94,19 @@ export async function PATCH(request, { params }) {
         );
       }
 
-      // Use transitionUserGameState for status changes with optional progress update
-      await transitionUserGameState(id, status);
-
-      // If progress was also provided, update it separately
-      if (progressPercent !== undefined) {
-        await updateGameProgress(id, progressPercent, undefined);
-      }
-
-      // Get the full user game with related data for the response
-      const fullUserGame = await prisma.userGame.findUnique({
-        where: { id },
-        include: {
-          game: true,
-          queue: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          tags: {
-            select: {
-              tag: true,
-            },
-          },
-        },
-      });
-
-      return NextResponse.json({ userGame: fullUserGame });
     }
 
     // Build update data for non-status changes
     const updateData = {};
+    if (status && status !== userGame.status) {
+      updateData.status = status;
+      if (status === 'CURRENTLY_PLAYING' && !userGame.startedAt) updateData.startedAt = new Date();
+      if (status === 'COMPLETED' && !userGame.completedAt) updateData.completedAt = new Date();
+    }
+    if (systemIds !== undefined) {
+      await validateSystemOwnership(session.user.id, systemIds);
+      updateData.systems = { deleteMany: {}, create: systemIds.map(systemId => ({ systemId })) };
+    }
 
     if (progressPercent !== undefined) {
       updateData.progressPercent = Math.max(0, Math.min(100, progressPercent));
@@ -171,6 +152,7 @@ export async function PATCH(request, { params }) {
       where: { id },
       include: {
         game: true,
+        systems: { include: { system: true } },
         queue: {
           select: {
             id: true,
@@ -188,7 +170,7 @@ export async function PATCH(request, { params }) {
     return NextResponse.json({ userGame: fullUserGame });
   } catch (error) {
     console.error('Error updating game:', error);
-    return NextResponse.json({ error: 'Failed to update game' }, { status: 500 });
+    return NextResponse.json({ error: error.status ? error.message : 'Failed to update game' }, { status: error.status || 500 });
   }
 }
 

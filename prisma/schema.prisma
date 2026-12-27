@@ -24,6 +24,7 @@ model User {
   sessions Session[]
   queues GameQueue[]
   userGames UserGame[]
+  systems System[]
 }
 
 model Account {
@@ -78,6 +79,7 @@ model UserGame {
   game            Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
   queue           GameQueue?  @relation(fields: [queueId], references: [id])
   tags            UserGameTag[]
+  systems         UserGameSystem[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -116,4 +118,25 @@ enum GameStatus {
   COMPLETED
   ABANDONED
   WISHLIST
+}
+
+model System {
+  id        String @id @default(cuid())
+  userId    String
+  name      String
+  position  Int
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  games     UserGameSystem[]
+
+  @@unique([userId, name])
+}
+
+model UserGameSystem {
+  userGameId String
+  systemId   String
+  userGame   UserGame @relation(fields: [userGameId], references: [id], onDelete: Cascade)
+  system     System @relation(fields: [systemId], references: [id], onDelete: Cascade)
+
+  @@id([userGameId, systemId])
+  @@index([systemId])
 }

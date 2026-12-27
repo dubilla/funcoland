@@ -2,6 +2,7 @@
 import * as igdbApi from '../api/igdb';
 import * as hltbApi from '../api/hltb';
 import prisma from '../db';
+import { validateSystemOwnership, systemError } from './systemService';
 
 // State machine: defines valid transitions from each state
 export const STATE_TRANSITIONS = {
@@ -124,7 +125,12 @@ export async function addGameFromIgdb(igdbId) {
  * @returns {Promise<Object>} - The created user game
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
-  const { queueId, status = 'BACKLOG' } = options;
+  const { queueId, status = 'BACKLOG', systemIds } = options;
+  if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
+  if (queueId) {
+    const queue = await prisma.gameQueue.findFirst({ where: { id: queueId, userId } });
+    if (!queue) throw systemError('Queue not found', 404);
+  }
 
   // Check if user already has this game
   const existingUserGame = await prisma.userGame.findUnique({
@@ -145,7 +151,11 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
       data: {
         status,
         ...(queueId && { queueId }),
+        ...(systemIds !== undefined && {
+          systems: { deleteMany: {}, create: systemIds.map(systemId => ({ systemId })) },
+        }),
       },
+      include: { systems: { include: { system: true } } },
     });
   }
 
@@ -171,7 +181,11 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
       status,
       ...(queueId && { queueId }),
       ...(queuePosition !== null && { queuePosition }),
+      ...(systemIds !== undefined && {
+        systems: { create: systemIds.map(systemId => ({ systemId })) },
+      }),
     },
+    include: { systems: { include: { system: true } } },
   });
 }
 
