@@ -1,0 +1,121 @@
+name: Backfill production
+
+on:
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: Script in prisma/backfills, without .js (e.g. backlog-position)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: backfill-production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BACKFILL: ${{ inputs.backfill }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      REHEARSAL_BRANCH: rehearsal/backfill-${{ github.run_id }}-${{ github.run_attempt }}
+      BACKUP_BRANCH: backup/backfill-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Check this is main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this from main"
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check the backfill exists
+        run: |
+          if [[ ! "$BACKFILL" =~ ^[a-z0-9-]+$ || ! -f "prisma/backfills/$BACKFILL.js" ]]; then
+            echo "::error::No such script in prisma/backfills"
+            exit 1
+          fi
+
+      - name: Check this commit is live in production
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=Production&per_page=1" --jq '.[0] | "\(.id) \(.sha)"')"
+          state="$(gh api "repos/$GITHUB_REPOSITORY/deployments/${live% *}/statuses" --jq '.[0].state')"
+          if [[ "${live#* }" != "$GITHUB_SHA" || "$state" != "success" ]]; then
+            echo "::error::Production is not running $GITHUB_SHA yet. Wait for the deploy, then start again."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npx prisma generate
+          npm install --global neonctl@9.25.0
+
+      - name: Get the production connection
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          url="$(neonctl connection-string)"
+          host="${url#*@}"
+          echo "::add-mask::$url"
+          echo "::add-mask::${host%%/*}"
+          password="${url#*://*:}"
+          echo "::add-mask::${password%%@*}"
+          echo "PRODUCTION_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Check production has every schema migration
+        run: DATABASE_URL="$PRODUCTION_URL" npx prisma migrate status
+
+      - name: Rehearse on a copy of production
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          neonctl branches create --name "$REHEARSAL_BRANCH" --expires-at "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" > /dev/null
+          url="$(neonctl connection-string "$REHEARSAL_BRANCH")"
+          host="${url#*@}"
+          echo "::add-mask::$url"
+          echo "::add-mask::${host%%/*}"
+          password="${url#*://*:}"
+          echo "::add-mask::${password%%@*}"
+          DATABASE_URL="$url" prisma/backfills/run.sh "$BACKFILL"
+
+      - name: Back up production
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          neonctl branches create --name "$BACKUP_BRANCH" --no-compute > /dev/null
+          echo "Backup branch: \`$BACKUP_BRANCH\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run on production
+        run: |
+          DATABASE_URL="$PRODUCTION_URL" prisma/backfills/run.sh "$BACKFILL" | tee result.txt
+
+      - name: Show the result
+        if: always() && hashFiles('result.txt') != ''
+        run: |
+          { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete the rehearsal copy
+        if: always()
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: neonctl branches delete "$REHEARSAL_BRANCH" > /dev/null || true

@@ -88,6 +88,8 @@ write unpositioned rows. Run it again after those instances stop to pick up any
 remaining rows. It preserves existing positions and adds normalized custom queue
 names as tags on every game in those queues, including completed games.
 
+To run it on production, see [Backfills](#backfills). To run it locally:
+
 ```bash
 # Preview counts per user without writing
 node prisma/backfills/backlog-position.js
@@ -102,3 +104,29 @@ from the process environment. Order mutations go through `writeBacklog` in
 `src/lib/services/backlogService.js`, with ownership checks and serializable
 transaction retries. Reorders specify a game, an anchor game, and `before` or
 `after` so future filters can operate on the same global order.
+
+## Backfills
+
+One-off data changes live in `prisma/backfills`, separate from the schema history in
+`prisma/migrations`. Run one on production from GitHub:
+
+```bash
+gh workflow run backfill.yml -f backfill=backlog-position
+```
+
+The workflow refuses to start unless the latest `main` commit is live in production and
+every schema migration is applied. It then rehearses on a temporary copy of production,
+creates a backup branch in Neon, runs on production, and checks nothing is left to do.
+It stops at the first failure.
+
+The run summary names the backup branch. Restoring from it loses anything written since,
+so only do that if data is wrong. Delete it in Neon once the old data is no longer needed.
+
+A backfill script must:
+
+- preview by default and write only with `--write`
+- be safe to run repeatedly
+- print one `user=<id> name=<count>` line per user, with counts of 0 once done
+- keep user data out of its output, because the workflow logs are public
+
+Delete a script once it has run and nothing uses it.
