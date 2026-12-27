@@ -2,9 +2,13 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import SystemCheckboxes from '@/components/SystemCheckboxes';
+import useSystems from '@/lib/hooks/useSystems';
 import GameSearch, { getGameMeta } from '@/components/GameSearch';
 
 export default function AddGame() {
+  const { systems, loading: systemsLoading, error: systemsError, reload: reloadSystems } = useSystems();
+  const [systemIds, setSystemIds] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
@@ -75,6 +79,7 @@ export default function AddGame() {
         body: JSON.stringify({
           gameId: selectedGame.id,
           status,
+          ...(systemsLoading || systemsError ? {} : { systemIds }),
           ...(queueId && { queueId }),
         }),
       });
@@ -96,6 +101,7 @@ export default function AddGame() {
 
       // Reset selected game to allow adding more games
       setSelectedGame(null);
+      setSystemIds([]);
 
     } catch (err) {
       console.error('Error adding game to collection:', err);
@@ -265,6 +271,8 @@ export default function AddGame() {
                       ))}
                     </select>
                   </div>
+
+                  <SystemCheckboxes systems={systems} selectedIds={systemIds} onChange={setSystemIds} loading={systemsLoading} error={systemsError} onRetry={reloadSystems} disabled={isLoading} />
 
                   {error && (
                     <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm py-3 px-4 rounded-lg">

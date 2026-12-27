@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import GameSystemsEditor from '@/components/GameSystemsEditor';
 import { getEffectiveMainTime, formatTime } from '@/lib/utils/playTime';
 
 export default function UpdateGame({ params }) {
@@ -442,6 +443,8 @@ export default function UpdateGame({ params }) {
                     </form>
                   )}
                 </div>
+
+                <GameSystemsEditor userGame={userGame} onUpdate={setUserGame} />
 
                 {/* Tags section */}
                 <div className="border-t border-gray-800 pt-5">

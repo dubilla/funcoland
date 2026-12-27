@@ -3,6 +3,8 @@
 import { Suspense, useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import useSystems from '@/lib/hooks/useSystems';
+import SystemCheckboxes from '@/components/SystemCheckboxes';
 import { getEffectiveMainTime, formatHours } from '@/lib/utils/playTime';
 
 const STATUSES = [
@@ -44,6 +46,13 @@ function GamesPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [games, setGames] = useState([]);
+  const { systems, loading: systemsLoading, error: systemsError, reload: reloadSystems } = useSystems();
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [systemIds, setSystemIds] = useState([]);
+  const [savingSystems, setSavingSystems] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  const [bulkMessage, setBulkMessage] = useState('');
+  const [gamesError, setGamesError] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('updated');
@@ -58,6 +67,7 @@ function GamesPageContent() {
         const data = await res.json();
         setGames(data.userGames || []);
       } catch (err) {
+        setGamesError('Could not load your games. Reload the page to try again.');
         console.error('Error fetching games:', err);
       } finally {
         setLoading(false);
@@ -88,7 +98,35 @@ function GamesPageContent() {
     return result;
   }, [games, activeStatus, search, sort]);
 
+  async function saveSystems(event) {
+    event.preventDefault();
+    setSavingSystems(true);
+    setBulkError('');
+    setBulkMessage('');
+    try {
+      const response = await fetch('/api/user/games/systems', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userGameIds: selectedIds, systemIds }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save systems.');
+      const refreshed = await fetch('/api/user/games');
+      if (!refreshed.ok) throw new Error('Systems saved. Reload the page to see the updated badges.');
+      const collection = await refreshed.json();
+      setGames(collection.userGames || []);
+      setBulkMessage(`Systems saved for ${selectedIds.length} game${selectedIds.length === 1 ? '' : 's'}.`);
+      setSelectedIds([]);
+      setSystemIds([]);
+    } catch (err) {
+      setBulkError(err.message);
+    } finally {
+      setSavingSystems(false);
+    }
+  }
+
   function setStatus(status) {
+    setSelectedIds([]);
     const params = new URLSearchParams(searchParams.toString());
     if (status) {
       params.set('status', status);
@@ -164,7 +202,7 @@ function GamesPageContent() {
               type="text"
               placeholder="Search games..."
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); setSelectedIds([]); }}
               className="w-full bg-[#0f172a]/80 border border-gray-700 rounded-lg px-4 py-3 pl-10 text-white placeholder-gray-500 font-mono text-sm focus:outline-none focus:border-cyan-500/50 transition-colors"
             />
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">&#x1F50D;</span>
@@ -180,6 +218,36 @@ function GamesPageContent() {
           </select>
         </div>
 
+        {!systemsLoading && !systemsError && systems.length === 0 && (
+          <p className="text-pretty text-sm text-gray-400 mb-6">
+            Track where you have each game. <Link href="/systems" className="cursor-pointer text-cyan-400 underline">Add a system</Link> to get started.
+          </p>
+        )}
+        {systemsError && <div className="mb-6"><p role="alert" className="text-sm text-red-400">{systemsError}</p><button type="button" onClick={reloadSystems} className="cursor-pointer text-cyan-400 text-sm">Retry loading systems</button></div>}
+        {!loading && filteredGames.length > 0 && systems.length > 0 && (
+          <div className="mb-6 space-y-4">
+            <div className="flex flex-wrap items-center gap-4 text-sm text-gray-300">
+              <label className="cursor-pointer flex items-center gap-2">
+                <input type="checkbox" className="cursor-pointer accent-cyan-500" disabled={savingSystems} checked={filteredGames.every(game => selectedIds.includes(game.id))} onChange={event => { setSelectedIds(event.target.checked ? filteredGames.map(game => game.id) : []); setBulkMessage(''); }} />
+                Select all shown
+              </label>
+              <span className="tabular-nums">{selectedIds.length} selected</span>
+              {selectedIds.length > 0 && <button type="button" disabled={savingSystems} onClick={() => setSelectedIds([])} className="cursor-pointer text-cyan-400">Clear selection</button>}
+            </div>
+            {selectedIds.length > 0 && (
+              <form onSubmit={saveSystems} className="space-y-4 rounded-xl border border-gray-700 bg-slate-900 p-4">
+                <h2 className="text-balance text-lg font-bold text-white">Set systems for selected games</h2>
+                <p className="text-pretty text-sm text-gray-400">This replaces the systems for every selected game. Leave all unchecked to clear them.</p>
+                <SystemCheckboxes systems={systems} selectedIds={systemIds} onChange={setSystemIds} loading={systemsLoading} error={systemsError} onRetry={reloadSystems} disabled={savingSystems} />
+                <button type="submit" disabled={savingSystems || systemsLoading || !!systemsError} className="cursor-pointer bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg px-4 py-2 disabled:opacity-50 disabled:cursor-not-allowed">{savingSystems ? 'Saving...' : 'Set Systems'}</button>
+              </form>
+            )}
+          </div>
+        )}
+        {bulkError && <p role="alert" className="mb-4 text-sm text-red-400">{bulkError}</p>}
+        {bulkMessage && <p role="status" className="mb-4 text-sm text-cyan-400">{bulkMessage}</p>}
+        {gamesError && <p role="alert" className="mb-4 text-sm text-red-400">{gamesError}</p>}
+
         {/* Content */}
         {loading ? (
           <div className="flex justify-center py-20">
@@ -192,10 +260,16 @@ function GamesPageContent() {
               const mainTime = getEffectiveMainTime(userGame);
 
               return (
+                <div key={userGame.id} className="min-w-0">
+                  {systems.length > 0 && (
+                    <label className="cursor-pointer flex items-center gap-2 text-sm text-gray-300 mb-2">
+                      <input type="checkbox" className="cursor-pointer accent-cyan-500" disabled={savingSystems} checked={selectedIds.includes(userGame.id)} onChange={event => { setSelectedIds(ids => event.target.checked ? [...ids, userGame.id] : ids.filter(id => id !== userGame.id)); setBulkMessage(''); }} />
+                      <span className="truncate">Select {userGame.game.title}</span>
+                    </label>
+                  )}
                 <Link
-                  key={userGame.id}
                   href={`/games/${userGame.id}/edit`}
-                  className={`group bg-[#0f172a]/80 backdrop-blur-xl border ${colors.border} rounded-2xl overflow-hidden ${colors.hoverBorder} transition-all hover:scale-105`}
+                  className={`cursor-pointer block group bg-[#0f172a]/80 backdrop-blur-xl border ${colors.border} rounded-2xl overflow-hidden ${colors.hoverBorder} transition-all hover:scale-105`}
                 >
                   <div
                     className="h-48 bg-cover bg-center relative"
@@ -210,6 +284,13 @@ function GamesPageContent() {
                   <div className="p-5">
                     <h3 className="font-bold text-white mb-1 truncate text-lg">{userGame.game.title}</h3>
 
+                    {(userGame.systems || []).length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-3" aria-label="Systems">
+                        {[...userGame.systems].sort((a, b) => a.system.position - b.system.position || a.system.name.localeCompare(b.system.name)).map(({ system }) => (
+                          <span key={system.id} className="break-all rounded-full bg-cyan-500/10 border border-cyan-500/30 px-2 py-1 text-xs text-cyan-300">{system.name}</span>
+                        ))}
+                      </div>
+                    )}
                     {userGame.queue && (
                       <p className={`text-xs ${colors.text} mb-3 font-mono`}>
                         QUEUE: {userGame.queue.name}
@@ -241,6 +322,7 @@ function GamesPageContent() {
                     )}
                   </div>
                 </Link>
+                </div>
               );
             })}
           </div>

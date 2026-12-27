@@ -14,19 +14,19 @@ export async function POST(request) {
   }
 
   try {
-    const { gameId, queueId, status } = await request.json();
+    const { gameId, queueId, status, systemIds } = await request.json();
 
     if (!gameId) {
       return NextResponse.json({ error: 'Game ID is required' }, { status: 400 });
     }
 
     const userId = session.user.id;
-    const userGame = await addGameToUserCollection(userId, gameId, { queueId, status });
+    const userGame = await addGameToUserCollection(userId, gameId, { queueId, status, systemIds });
 
     return NextResponse.json({ userGame });
   } catch (error) {
     console.error('Error adding game to collection:', error);
-    return NextResponse.json({ error: 'Failed to add game to collection' }, { status: 500 });
+    return NextResponse.json({ error: error.status ? error.message : 'Failed to add game to collection' }, { status: error.status || 500 });
   }
 }
 
@@ -52,6 +52,7 @@ export async function GET(request) {
       where,
       include: {
         game: true,
+        systems: { include: { system: true } },
         queue: {
           select: {
             id: true,
