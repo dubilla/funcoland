@@ -26,7 +26,7 @@ export async function POST(request) {
     return NextResponse.json({ userGame });
   } catch (error) {
     console.error('Error adding game to collection:', error);
-    return NextResponse.json({ error: error.status ? error.message : 'Failed to add game to collection' }, { status: error.status || 500 });
+    return NextResponse.json({ error: error.status ? error.message : 'Failed to add game to collection', ...(error.status === 409 && { userGameId: error.userGameId }) }, { status: error.status || 500 });
   }
 }
 

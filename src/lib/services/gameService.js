@@ -1,8 +1,9 @@
 // Game service for interacting with games across different APIs and our database
+import { GameStatus } from '@prisma/client';
 import * as igdbApi from '../api/igdb';
 import * as hltbApi from '../api/hltb';
 import prisma from '../db';
-import { validateSystemOwnership, systemError } from './systemService';
+import { validateSystemOwnership, validateIds, systemError } from './systemService';
 
 // State machine: defines valid transitions from each state
 export const STATE_TRANSITIONS = {
@@ -126,6 +127,7 @@ export async function addGameFromIgdb(igdbId) {
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
   const { queueId, status = 'BACKLOG', systemIds } = options;
+  if (!Object.values(GameStatus).includes(status)) throw systemError('Invalid game status');
   if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
   if (queueId) {
     const queue = await prisma.gameQueue.findFirst({ where: { id: queueId, userId } });
@@ -143,20 +145,7 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
   });
 
   if (existingUserGame) {
-    // Update existing record
-    return prisma.userGame.update({
-      where: {
-        id: existingUserGame.id,
-      },
-      data: {
-        status,
-        ...(queueId && { queueId }),
-        ...(systemIds !== undefined && {
-          systems: { deleteMany: {}, create: systemIds.map(systemId => ({ systemId })) },
-        }),
-      },
-      include: { systems: { include: { system: true } } },
-    });
+    throw Object.assign(systemError('Game is already in your library', 409), { userGameId: existingUserGame.id });
   }
 
   // Calculate queue position if adding to a queue
@@ -174,19 +163,29 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
   }
 
   // Create new user game
-  return prisma.userGame.create({
-    data: {
-      userId,
-      gameId,
-      status,
-      ...(queueId && { queueId }),
-      ...(queuePosition !== null && { queuePosition }),
-      ...(systemIds !== undefined && {
-        systems: { create: systemIds.map(systemId => ({ systemId })) },
-      }),
-    },
-    include: { systems: { include: { system: true } } },
-  });
+  try {
+    return await prisma.userGame.create({
+      data: {
+        userId,
+        gameId,
+        status,
+        ...(queueId && { queueId }),
+        ...(queuePosition !== null && { queuePosition }),
+        ...(systemIds !== undefined && {
+          systems: { create: systemIds.map(systemId => ({ systemId })) },
+        }),
+      },
+      include: { systems: { include: { system: true } } },
+    });
+  } catch (error) {
+    if (error.code === 'P2002') {
+      const existing = await prisma.userGame.findUnique({ where: { userId_gameId: { userId, gameId } } });
+      if (existing) {
+        throw Object.assign(systemError('Game is already in your library', 409), { userGameId: existing.id });
+      }
+    }
+    throw error;
+  }
 }
 
 /**
@@ -323,20 +322,31 @@ export async function createGameQueue(userId, name, description = '') {
 
 /**
  * Reorder games in a queue
+ * @param {string} userId - User ID
  * @param {string} queueId - Queue ID
  * @param {Array<{id: string, position: number}>} gameOrders - Array of game IDs and their new positions
  * @returns {Promise<boolean>} - Success indicator
  */
-export async function reorderQueueGames(queueId, gameOrders) {
-  // Update each game's position
-  for (const { id, position } of gameOrders) {
-    await prisma.userGame.update({
-      where: { id },
-      data: { queuePosition: position },
-    });
+export async function reorderQueueGames(userId, queueId, gameOrders) {
+  if (!Array.isArray(gameOrders) || gameOrders.some(order =>
+    !order || !Number.isInteger(order.position) || order.position < 0
+  )) {
+    throw systemError('Game orders must have non-negative integer positions');
   }
-
-  return true;
+  const ids = validateIds(gameOrders.map(order => order.id), 'Game IDs');
+  return prisma.$transaction(async db => {
+    const queue = await db.gameQueue.findFirst({ where: { id: queueId, userId } });
+    if (!queue) throw systemError('Queue not found', 404);
+    const count = await db.userGame.count({ where: { id: { in: ids }, userId, queueId } });
+    if (count !== ids.length) throw systemError('Game not found in this queue', 400);
+    for (const { id, position } of gameOrders) {
+      await db.userGame.update({
+        where: { id, userId, queueId },
+        data: { queuePosition: position },
+      });
+    }
+    return true;
+  });
 }
 
 /**
