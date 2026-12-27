@@ -114,6 +114,12 @@ async function writeBacklog(prisma, userId, action) {
           const data = { ...action.data };
           delete data.backlogPosition;
           if (data.status && data.status !== game.status) {
+            if (game.status === 'WISHLIST') {
+              await db.userGameTag.createMany({
+                data: [{ userGameId: game.id, tag: 'wishlist' }],
+                skipDuplicates: true,
+              });
+            }
             if (!isUpNext({ status: data.status })) data.backlogPosition = null;
             else if (!isUpNext(game)) {
               data.backlogPosition = Math.min(0, ...ordered.map(item => item.backlogPosition ?? 0)) - 1;

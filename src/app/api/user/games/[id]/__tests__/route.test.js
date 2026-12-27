@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import { PATCH } from '../route';
+import { randomUUID } from 'crypto';
 import {
   createMockRequest,
   mockAuthenticatedSession,
@@ -40,6 +41,42 @@ const mockFullUserGame = {
 beforeEach(() => {
   jest.clearAllMocks();
   resetPrismaMocks(prisma);
+});
+
+describe('PATCH /api/user/games/[id] — legacy wishlist games', () => {
+  it.each(['BACKLOG', 'CURRENTLY_PLAYING'])(
+    'preserves the wishlist tag when saving status %s',
+    async status => {
+      const userId = randomUUID();
+      const id = randomUUID();
+      const legacyGame = { id, userId, status: 'WISHLIST', backlogPosition: 7 };
+      mockAuthenticatedSession({ ...mockUser, id: userId });
+      prisma.userGame.findUnique
+        .mockResolvedValueOnce(legacyGame)
+        .mockResolvedValueOnce(legacyGame)
+        .mockResolvedValueOnce({
+          ...legacyGame, status, tags: [{ tag: 'wishlist' }],
+        });
+      prisma.userGame.findMany.mockResolvedValue([legacyGame]);
+
+      const response = await PATCH(createMockRequest('PATCH', {
+        body: { status, progressPercent: 10 },
+      }), { params: { id } });
+
+      expect(response.status).toBe(200);
+      expect((await response.json()).userGame.tags).toEqual([{ tag: 'wishlist' }]);
+      expect(prisma.userGameTag.createMany).toHaveBeenCalledWith({
+        data: [{ userGameId: id, tag: 'wishlist' }], skipDuplicates: true,
+      });
+      expect(prisma.userGame.update).toHaveBeenCalledWith({
+        where: { id, userId },
+        data: expect.objectContaining({ status, progressPercent: 10 }),
+      });
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'Serializable', timeout: 30000,
+      });
+    }
+  );
 });
 
 describe('PATCH /api/user/games/[id] — queueId assignment', () => {
