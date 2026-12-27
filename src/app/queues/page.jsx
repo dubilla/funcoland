@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeStatus } from '@/lib/utils/gameStatus';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { getEffectiveMainTime, formatHours } from '@/lib/utils/playTime';
@@ -9,7 +10,6 @@ const STATUS_BADGE = {
   CURRENTLY_PLAYING: { bg: 'bg-purple-500/90', label: 'PLAYING' },
   COMPLETED: { bg: 'bg-green-500/90', label: 'COMPLETED' },
   ABANDONED: { bg: 'bg-red-500/90', label: 'ABANDONED' },
-  WISHLIST: { bg: 'bg-pink-500/90', label: 'WISHLIST' },
 };
 
 export default function QueuesPage() {
@@ -287,7 +287,7 @@ export default function QueuesPage() {
                       <div className="border-t border-gray-800 px-6 py-4">
                         <div className="space-y-3">
                           {queue.games.map((userGame, idx) => {
-                            const badge = STATUS_BADGE[userGame.status] || STATUS_BADGE.BACKLOG;
+                            const badge = STATUS_BADGE[normalizeStatus(userGame.status)] || STATUS_BADGE.BACKLOG;
                             const mainTime = getEffectiveMainTime(userGame);
 
                             return (
@@ -373,7 +373,7 @@ export default function QueuesPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {unqueuedGames.map(userGame => {
-                    const badge = STATUS_BADGE[userGame.status] || STATUS_BADGE.BACKLOG;
+                    const badge = STATUS_BADGE[normalizeStatus(userGame.status)] || STATUS_BADGE.BACKLOG;
                     return (
                       <div key={userGame.id} className="bg-[#0f172a]/80 backdrop-blur-xl border border-cyan-500/20 rounded-xl p-4 flex items-center gap-4">
                         <div

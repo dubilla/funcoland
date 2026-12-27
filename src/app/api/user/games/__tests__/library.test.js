@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto';
-import { POST } from '../route';
+import { GET, POST } from '../route';
 import { createMockRequest, mockAuthenticatedSession } from '@/lib/test/apiTestUtils';
 import { resetPrismaMocks } from '@/lib/test/prismaTestUtils';
 import prisma from '@/lib/db';
@@ -29,7 +29,7 @@ it('rejects adding to another user’s queue without writing', async () => {
   expect(prisma.userGame.update).not.toHaveBeenCalled();
 });
 
-it.each(['INVALID', 'toString', null, 1])('rejects invalid status %s without writing', async status => {
+it.each(['WISHLIST', 'INVALID', 'toString', null, 1])('rejects invalid status %s without writing', async status => {
   const response = await POST(createMockRequest('POST', { body: { gameId, status } }));
   expect(response.status).toBe(400);
   expect(prisma.userGame.create).not.toHaveBeenCalled();
@@ -64,4 +64,18 @@ it('returns a conflict if a concurrent add creates the entry first', async () =>
   expect(response.status).toBe(409);
   expect((await response.json()).userGameId).toBe(userGameId);
   expect(prisma.userGame.update).not.toHaveBeenCalled();
+});
+
+it('rejects unsupported status filters before querying the database', async () => {
+  const response = await GET(createMockRequest('GET', { searchParams: { status: 'WISHLIST' } }));
+  expect(response.status).toBe(400);
+  expect(prisma.userGame.findMany).not.toHaveBeenCalled();
+});
+
+it('queries backlog without naming any legacy status and combines no-system filtering', async () => {
+  const response = await GET(createMockRequest('GET', { searchParams: { status: 'BACKLOG', system: 'none' } }));
+  expect(response.status).toBe(200);
+  expect(prisma.userGame.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId: user.id, status: { notIn: ['CURRENTLY_PLAYING', 'COMPLETED', 'ABANDONED'] }, systems: { none: {} } },
+  }));
 });

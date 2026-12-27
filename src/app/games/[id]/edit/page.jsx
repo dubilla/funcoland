@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { normalizeStatus } from '@/lib/utils/gameStatus';
 import GameSystemsEditor from '@/components/GameSystemsEditor';
 import { getEffectiveMainTime, formatTime } from '@/lib/utils/playTime';
 
@@ -35,7 +36,7 @@ export default function UpdateGame({ params }) {
         const data = await res.json();
         setUserGame(data.userGame);
         setProgress(data.userGame.progressPercent);
-        setStatus(data.userGame.status);
+        setStatus(normalizeStatus(data.userGame.status));
         // Extract tag strings from tag objects
         if (data.userGame.tags) {
           setTags(data.userGame.tags.map(t => typeof t === 'string' ? t : t.tag));
@@ -254,7 +255,6 @@ export default function UpdateGame({ params }) {
     COMPLETED: 'bg-blue-500/20 text-blue-400 border border-blue-500/30',
     BACKLOG: 'bg-gray-500/20 text-gray-400 border border-gray-500/30',
     ABANDONED: 'bg-red-500/20 text-red-400 border border-red-500/30',
-    WISHLIST: 'bg-purple-500/20 text-purple-400 border border-purple-500/30',
   };
 
   const statusLabels = {
@@ -262,7 +262,6 @@ export default function UpdateGame({ params }) {
     BACKLOG: 'Backlog',
     COMPLETED: 'Completed',
     ABANDONED: 'Abandoned',
-    WISHLIST: 'Wishlist',
   };
 
   if (isLoading) {
@@ -370,7 +369,7 @@ export default function UpdateGame({ params }) {
                   {status === 'BACKLOG' ? (
                     <button
                       onClick={handleStartPlaying}
-                      className="w-full bg-gradient-to-r from-green-500 to-cyan-500 hover:from-green-400 hover:to-cyan-400 text-white font-bold py-3 px-4 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)] flex items-center justify-center gap-2"
+                      className="cursor-pointer w-full bg-gradient-to-r from-green-500 to-cyan-500 hover:from-green-400 hover:to-cyan-400 text-white font-bold py-3 px-4 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)] flex items-center justify-center gap-2"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                         <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
@@ -416,7 +415,6 @@ export default function UpdateGame({ params }) {
                           <option value="CURRENTLY_PLAYING">Currently Playing</option>
                           <option value="COMPLETED">Completed</option>
                           <option value="ABANDONED">Abandoned</option>
-                          <option value="WISHLIST">Wishlist</option>
                         </select>
                       </div>
 

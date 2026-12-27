@@ -7,7 +7,7 @@ import { orderBacklog, writeBacklog } from '@/lib/services/backlogService';
 async function readBacklog(userId) {
   const games = await prisma.userGame.findMany({
     where: { userId },
-    include: { game: true, queue: true, tags: true },
+    include: { game: true, queue: true, tags: true, systems: { include: { system: true } } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   return {

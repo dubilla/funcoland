@@ -4,13 +4,7 @@ import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import TagInput from './TagInput';
 
-const STATE_TRANSITIONS = {
-  WISHLIST: ['BACKLOG', 'CURRENTLY_PLAYING'],
-  BACKLOG: ['WISHLIST', 'CURRENTLY_PLAYING'],
-  CURRENTLY_PLAYING: ['BACKLOG', 'COMPLETED', 'ABANDONED'],
-  COMPLETED: ['CURRENTLY_PLAYING'],
-  ABANDONED: ['BACKLOG', 'CURRENTLY_PLAYING'],
-};
+import { normalizeStatus, STATE_TRANSITIONS } from '@/lib/utils/gameStatus';
 
 const statusConfig = {
   BACKLOG: {
@@ -39,16 +33,11 @@ const statusConfig = {
     buttonColors: 'bg-red-100 hover:bg-red-200 text-red-700',
     isTerminal: true,
   },
-  WISHLIST: {
-    label: 'Wishlist',
-    emoji: '',
-    colors: 'bg-purple-200 text-purple-800',
-    buttonColors: 'bg-purple-100 hover:bg-purple-200 text-purple-700',
-  },
 };
 
 export default function GameCard({ userGame, onUpdate, onRemove, availableTags = [] }) {
-  const { id, game, progressPercent, status, queue, tags: initialTags } = userGame;
+  const { id, game, progressPercent, queue, tags: initialTags } = userGame;
+  const status = normalizeStatus(userGame.status);
   const [progress, setProgress] = useState(progressPercent);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isProgressModalOpen, setIsProgressModalOpen] = useState(false);
@@ -246,6 +235,8 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
           </span>
         </div>
 
+        {!userGame.systems?.length && <p className="mb-2 text-sm text-gray-600">No system yet</p>}
+
         {queue && (
           <p className="text-sm text-gray-600 mb-2">Queue: {queue.name}</p>
         )}
@@ -317,7 +308,7 @@ export default function GameCard({ userGame, onUpdate, onRemove, availableTags =
                 key={targetStatus}
                 onClick={() => handleStateTransition(targetStatus)}
                 disabled={isUpdating}
-                className={`text-xs px-2 py-1 rounded ${targetConfig.buttonColors} disabled:opacity-50`}
+                className={`cursor-pointer text-xs px-2 py-1 rounded ${targetConfig.buttonColors} disabled:opacity-50`}
               >
                 {targetConfig.emoji && `${targetConfig.emoji} `}
                 {targetConfig.label}

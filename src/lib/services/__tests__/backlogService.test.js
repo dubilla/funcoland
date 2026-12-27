@@ -104,7 +104,7 @@ describe("backlog ordering", () => {
     expect(ids(legacyOrder(missing))).toEqual(
       ids([first, second, third, fourth, fifth, sixth, seventh])
     );
-    const excluded = ["PLAYING", "COMPLETED", "ABANDONED"].map(status =>
+    const excluded = ["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"].map(status =>
       game(userId, { status, backlogPosition: 0 })
     );
     expect(
@@ -167,13 +167,13 @@ describe("backlog ordering", () => {
     const { db, ordered } = client([missing, positioned]);
     const added = await writeBacklog(db, userId, {
       type: "create",
-      data: { status: "WISHLIST" },
+      data: { status: "BACKLOG" },
     });
     expect(ids(ordered(userId))).toEqual(ids([positioned, missing, added]));
-    expect(added.status).toBe("WISHLIST");
+    expect(added.status).toBe("BACKLOG");
   });
 
-  it.each(["PLAYING", "COMPLETED", "ABANDONED"])(
+  it.each(["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"])(
     "removes %s games and returns them to the top",
     async status => {
       const userId = randomUUID();
@@ -198,14 +198,14 @@ describe("backlog ordering", () => {
     }
   );
 
-  it("ignores direct position input and preserves order when switching backlog to wishlist", async () => {
+  it("ignores direct position input and preserves order when normalizing a legacy status to backlog", async () => {
     const userId = randomUUID();
-    const row = game(userId, { backlogPosition: 4 });
+    const row = game(userId, { status: "WISHLIST", backlogPosition: 4 });
     const { db, games } = client([row]);
     await writeBacklog(db, userId, {
       type: "update",
       id: row.id,
-      data: { status: "WISHLIST", backlogPosition: -100 },
+      data: { status: "BACKLOG", backlogPosition: -100 },
     });
     expect(games[0].backlogPosition).toBe(4);
   });
@@ -232,7 +232,7 @@ describe("backlog ordering", () => {
       writeBacklog(db, userId, {
         type: "update",
         id: foreign.id,
-        data: { status: "PLAYING" },
+        data: { status: "CURRENTLY_PLAYING" },
       })
     ).rejects.toMatchObject({ status: 404 });
     expect(db.userGame.update).not.toHaveBeenCalled();
