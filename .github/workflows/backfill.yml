@@ -90,3 +90,6 @@ jobs:
         if: always() && hashFiles('result.txt') != ''
         run: |
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          result="$(cat result.txt)"
+          result="${result//'%'/%25}"
+          echo "::notice title=Backfill result::${result//$'\n'/%0A}"
