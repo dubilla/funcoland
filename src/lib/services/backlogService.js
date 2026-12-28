@@ -3,26 +3,6 @@ const isUpNext = game => normalizeStatus(game.status) === "BACKLOG";
 const compareId = (a, b) => a.id.localeCompare(b.id);
 const compareDate = (a, b) => new Date(a).getTime() - new Date(b).getTime();
 
-function legacyOrder(games) {
-  return [...games].sort((a, b) => {
-    const group = game => (!game.queue ? 2 : game.queue.isDefault ? 0 : 1);
-    const difference = group(a) - group(b);
-    if (difference) return difference;
-    if (a.queue && b.queue) {
-      if (a.queue.id !== b.queue.id) {
-        return (
-          compareDate(a.queue.createdAt, b.queue.createdAt) ||
-          compareId(a.queue, b.queue)
-        );
-      }
-      const position =
-        (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity);
-      if (position) return position;
-    }
-    return compareDate(a.createdAt, b.createdAt) || compareId(a, b);
-  });
-}
-
 function orderBacklog(games) {
   const eligible = games.filter(isUpNext);
   const positioned = eligible
@@ -30,7 +10,9 @@ function orderBacklog(games) {
     .sort((a, b) => a.backlogPosition - b.backlogPosition || compareId(a, b));
   return [
     ...positioned,
-    ...legacyOrder(eligible.filter(game => game.backlogPosition == null)),
+    ...eligible
+      .filter(game => game.backlogPosition == null)
+      .sort((a, b) => compareDate(a.createdAt, b.createdAt) || compareId(a, b)),
   ];
 }
 
@@ -52,7 +34,6 @@ async function writeBacklog(prisma, userId, action) {
         async db => {
           const games = await db.userGame.findMany({
             where: { userId },
-            include: { queue: true, tags: true },
           });
           const ordered = orderBacklog(games);
           const preparePlayingSystem = async (data, game) => {
@@ -139,39 +120,16 @@ async function writeBacklog(prisma, userId, action) {
           };
 
           if (action.type === "backfill") {
-            const tags = games.flatMap(game => {
-              const tag =
-                game.queue && !game.queue.isDefault
-                  ? game.queue.name.trim().toLowerCase()
-                  : "";
-              return tag && !game.tags.some(existing => existing.tag === tag)
-                ? [{ userGameId: game.id, tag }]
-                : [];
-            });
             const counts = {
               positions: ordered.filter(game => game.backlogPosition == null)
                 .length,
-              tags: tags.length,
             };
-            if (action.write) {
-              await saveMissing();
-              if (tags.length)
-                await db.userGameTag.createMany({
-                  data: tags,
-                  skipDuplicates: true,
-                });
-            }
+            if (action.write) await saveMissing();
             return counts;
           }
 
           if (action.type === "create") {
             const data = { ...action.data, userId };
-            if (data.queueId) {
-              const queue = await db.gameQueue.findFirst({
-                where: { id: data.queueId, userId },
-              });
-              if (!queue) throw backlogError("Queue not found", 404);
-            }
             await preparePlayingSystem(data);
             data.backlogPosition = isUpNext(data) ? await saveMissing() : null;
             return db.userGame.create({ data, include: action.include });
@@ -262,4 +220,4 @@ async function writeBacklog(prisma, userId, action) {
   }
 }
 
-module.exports = { isUpNext, legacyOrder, orderBacklog, writeBacklog };
+module.exports = { isUpNext, orderBacklog, writeBacklog };

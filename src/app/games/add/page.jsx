@@ -19,38 +19,10 @@ export default function AddGame() {
   const [error, setError] = useState(null);
   const [existingUserGameId, setExistingUserGameId] = useState(null);
   const [selectedGame, setSelectedGame] = useState(null);
-  const [queueId, setQueueId] = useState("");
   const [status, setStatus] = useState("BACKLOG");
-  const [queues, setQueues] = useState([]);
   const [successMessage, setSuccessMessage] = useState("");
   const [addedGames, setAddedGames] = useState([]);
   const addPanelRef = useRef(null);
-
-  // Fetch user's queues
-  useEffect(() => {
-    async function fetchQueues() {
-      try {
-        const res = await fetch("/api/user/queues");
-
-        if (!res.ok) {
-          throw new Error("Failed to fetch queues");
-        }
-
-        const data = await res.json();
-        setQueues(data.queues || []);
-
-        // Auto-select the default queue if it exists
-        const defaultQueue = data.queues?.find(q => q.isDefault);
-        if (defaultQueue) {
-          setQueueId(defaultQueue.id);
-        }
-      } catch (err) {
-        console.error("Error fetching queues:", err);
-      }
-    }
-
-    fetchQueues();
-  }, []);
 
   const handleGameSelect = game => {
     setSelectedGame(game);
@@ -98,7 +70,6 @@ export default function AddGame() {
           status,
           ...(playingOnId !== undefined ? { playingOnId } : {}),
           ...(systemsLoading || systemsError ? {} : { systemIds }),
-          ...(queueId && { queueId }),
         }),
       });
 
@@ -162,7 +133,7 @@ export default function AddGame() {
           </h1>
           <Link
             href="/dashboard"
-            className="text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
+            className="cursor-pointer text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
           >
             ← Back to Dashboard
           </Link>
@@ -177,7 +148,7 @@ export default function AddGame() {
               </h3>
               <Link
                 href="/dashboard"
-                className="text-cyan-400 hover:text-cyan-300 text-sm font-mono transition-colors"
+                className="cursor-pointer text-cyan-400 hover:text-cyan-300 text-sm font-mono transition-colors"
               >
                 View Dashboard →
               </Link>
@@ -243,7 +214,7 @@ export default function AddGame() {
                   Search for another game, or{" "}
                   <Link
                     href="/dashboard"
-                    className="text-cyan-400 hover:text-cyan-300 transition-colors"
+                    className="cursor-pointer text-cyan-400 hover:text-cyan-300 transition-colors"
                   >
                     return to dashboard →
                   </Link>
@@ -335,24 +306,6 @@ export default function AddGame() {
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-mono text-gray-400 uppercase tracking-wider mb-2">
-                      Queue
-                    </label>
-                    <select
-                      value={queueId}
-                      onChange={e => setQueueId(e.target.value)}
-                      className="w-full px-4 py-3 bg-[#0a0e27]/50 border border-cyan-500/30 rounded-lg text-white focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
-                    >
-                      <option value="">No Queue</option>
-                      {queues.map(queue => (
-                        <option key={queue.id} value={queue.id}>
-                          {queue.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
                   <SystemCheckboxes
                     systems={systems}
                     selectedIds={systemIds}
@@ -399,7 +352,7 @@ export default function AddGame() {
                     <button
                       type="submit"
                       disabled={isLoading}
-                      className="w-full bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold py-3 px-4 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="cursor-pointer w-full bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold py-3 px-4 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isLoading ? "Adding..." : "Add to Collection"}
                     </button>
@@ -416,7 +369,7 @@ export default function AddGame() {
                     "Search for games you own or plan to play",
                     "Select a game from the search results",
                     "Choose the status (Backlog, Playing, etc.)",
-                    "Optionally add it to a queue",
+                    "Choose the systems you play on",
                     "Add more games as needed",
                   ].map((step, i) => (
                     <li
@@ -432,8 +385,8 @@ export default function AddGame() {
                 </ol>
                 <div className="mt-5 pt-5 border-t border-gray-800">
                   <p className="text-xs text-gray-500 font-mono">
-                    TIP: Add games to your backlog first, then organize them
-                    into queues to plan your schedule.
+                    TIP: Add games to your backlog, then put them in the order
+                    you want to play.
                   </p>
                 </div>
               </div>

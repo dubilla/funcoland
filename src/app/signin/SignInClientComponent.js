@@ -100,7 +100,7 @@ export default function SignInClientComponent() {
         </h2>
         <p className="text-gray-400 text-sm">
           {isLogin
-            ? 'Track your game backlog and manage your gaming queues.'
+            ? 'Track your game backlog and plan what to play next.'
             : 'Join Funcoland to organize your game backlog like never before.'}
         </p>
       </div>

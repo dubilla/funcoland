@@ -42,7 +42,7 @@ export default function GameCard({
   onRemove,
   availableTags = [],
 }) {
-  const { id, game, progressPercent, queue, tags: initialTags } = userGame;
+  const { id, game, progressPercent, tags: initialTags } = userGame;
   const status = normalizeStatus(userGame.status);
   const [progress, setProgress] = useState(progressPercent);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -249,10 +249,6 @@ export default function GameCard({
 
         {!userGame.systems?.length && (
           <p className="mb-2 text-sm text-gray-600">No system yet</p>
-        )}
-
-        {queue && (
-          <p className="text-sm text-gray-600 mb-2">Queue: {queue.name}</p>
         )}
 
         {/* Tags section */}

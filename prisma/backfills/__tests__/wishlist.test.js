@@ -4,7 +4,7 @@ const { backfill, backfillUser } = require('../wishlist');
 
 const game = (userId, overrides = {}) => ({
   id: randomUUID(), userId, status: 'WISHLIST', backlogPosition: null,
-  queueId: randomUUID(), queuePosition: 7, tags: [], ...overrides,
+   tags: [], ...overrides,
 });
 
 function client(initialGames, users = [...new Set(initialGames.map(row => row.userId))]) {

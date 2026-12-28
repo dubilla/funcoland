@@ -43,7 +43,7 @@ export default function Home() {
             </h1>
 
             <p className="text-xl sm:text-2xl text-gray-300 mb-4 max-w-2xl mx-auto font-light leading-relaxed">
-              Conquer your backlog with style. Track progress, queue games, and dominate your collection.
+              Conquer your backlog with style. Track progress, plan what to play next, and dominate your collection.
             </p>
 
             <div className="flex items-center justify-center gap-4 text-sm text-cyan-400 font-mono">
@@ -78,8 +78,8 @@ export default function Home() {
                 <div className="w-12 h-12 rounded-lg bg-purple-500/20 flex items-center justify-center text-purple-400 text-2xl font-bold mb-4">
                   ⚡
                 </div>
-                <h3 className="text-2xl font-bold text-white mb-3">Create Queues</h3>
-                <p className="text-gray-400 leading-relaxed">Build custom playlists and prioritize your gaming roadmap like a boss.</p>
+                <h3 className="text-2xl font-bold text-white mb-3">Plan Your Backlog</h3>
+                <p className="text-gray-400 leading-relaxed">Put every game in one order and conquer your gaming roadmap.</p>
               </div>
             </div>
 

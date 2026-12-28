@@ -11,7 +11,6 @@ import prisma from "../db";
 import { writeBacklog } from "./backlogService";
 import {
   validateSystemOwnership,
-  validateIds,
   systemError,
 } from "./systemService";
 
@@ -126,15 +125,9 @@ export async function addGameFromIgdb(igdbId) {
  * @returns {Promise<Object>} - The created user game
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
-  const { queueId, status = "BACKLOG", systemIds, playingOnId } = options;
+  const { status = "BACKLOG", systemIds, playingOnId } = options;
   if (!GAME_STATUSES.includes(status)) throw systemError("Invalid game status");
   if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
-  if (queueId) {
-    const queue = await prisma.gameQueue.findFirst({
-      where: { id: queueId, userId },
-    });
-    if (!queue) throw systemError("Queue not found", 404);
-  }
 
   // Check if user already has this game
   const existingUserGame = await prisma.userGame.findUnique({
@@ -152,19 +145,6 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
     });
   }
 
-  // Calculate queue position if adding to a queue
-  let queuePosition = null;
-  if (queueId) {
-    const gamesInQueue = await prisma.userGame.findMany({
-      where: { queueId },
-      orderBy: { queuePosition: "desc" },
-      take: 1,
-    });
-
-    queuePosition =
-      gamesInQueue.length > 0 ? (gamesInQueue[0].queuePosition || 0) + 1 : 0;
-  }
-
   // Create new user game
   try {
     return await writeBacklog(prisma, userId, {
@@ -174,8 +154,6 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
         gameId,
         status,
         ...(playingOnId !== undefined && { playingOnId }),
-        ...(queueId && { queueId }),
-        ...(queuePosition !== null && { queuePosition }),
         ...(systemIds !== undefined && {
           systems: { create: systemIds.map(systemId => ({ systemId })) },
         }),
@@ -271,106 +249,7 @@ export async function transitionUserGameState(userGameId, newStatus, userId) {
     data,
     include: {
       game: true,
-      queue: true,
     },
-  });
-}
-
-/**
- * Get a user's game queues with games
- * @param {string} userId - User ID
- * @returns {Promise<Array>} - List of game queues with games
- */
-export async function getUserQueues(userId) {
-  return prisma.gameQueue.findMany({
-    where: { userId },
-    include: {
-      games: {
-        include: {
-          game: true,
-        },
-        orderBy: {
-          queuePosition: "asc",
-        },
-      },
-    },
-  });
-}
-
-/**
- * Create a new game queue for a user
- * @param {string} userId - User ID
- * @param {string} name - Queue name
- * @param {string} description - Queue description
- * @returns {Promise<Object>} - The created queue
- */
-export async function createGameQueue(userId, name, description = "") {
-  // Check if user already has a queue with this name
-  const existingQueue = await prisma.gameQueue.findUnique({
-    where: {
-      userId_name: {
-        userId,
-        name,
-      },
-    },
-  });
-
-  if (existingQueue) {
-    throw new Error(`Queue with name "${name}" already exists`);
-  }
-
-  // Check if user has any queues yet
-  const queueCount = await prisma.gameQueue.count({
-    where: { userId },
-  });
-
-  return prisma.gameQueue.create({
-    data: {
-      userId,
-      name,
-      description,
-      isDefault: queueCount === 0, // First queue is default
-    },
-  });
-}
-
-/**
- * Reorder games in a queue
- * @param {string} userId - User ID
- * @param {string} queueId - Queue ID
- * @param {Array<{id: string, position: number}>} gameOrders - Array of game IDs and their new positions
- * @returns {Promise<boolean>} - Success indicator
- */
-export async function reorderQueueGames(userId, queueId, gameOrders) {
-  if (
-    !Array.isArray(gameOrders) ||
-    gameOrders.some(
-      order => !order || !Number.isInteger(order.position) || order.position < 0
-    )
-  ) {
-    throw systemError("Game orders must have non-negative integer positions");
-  }
-  const ids = validateIds(
-    gameOrders.map(order => order.id),
-    "Game IDs"
-  );
-  return prisma.$transaction(async db => {
-    const queue = await db.gameQueue.findFirst({
-      where: { id: queueId, userId },
-    });
-    if (!queue) throw systemError("Queue not found", 404);
-    const count = await db.userGame.count({
-      where: { id: { in: ids }, userId, queueId },
-    });
-    if (count !== ids.length)
-      throw systemError("Game not found in this queue", 400);
-    for (const { id, position } of gameOrders) {
-      await db.userGame.update({
-        where: { id, userId, queueId },
-        data: { queuePosition: position },
-      });
-    }
-    return true;
   });
 }
 
@@ -477,131 +356,8 @@ export async function findUserGamesByTags(userId, tags) {
     include: {
       game: true,
       tags: true,
-      queue: true,
     },
   });
 
   return userGames;
-}
-
-/**
- * Create a new game queue with tag filters
- * @param {string} userId - User ID
- * @param {string} name - Queue name
- * @param {string} description - Queue description
- * @param {Array<string>} filterTags - Tags to filter by
- * @returns {Promise<Object>} - The created queue with matching games
- */
-export async function createGameQueueWithFilters(
-  userId,
-  name,
-  description = "",
-  filterTags = []
-) {
-  // Check if user already has a queue with this name
-  const existingQueue = await prisma.gameQueue.findUnique({
-    where: {
-      userId_name: {
-        userId,
-        name,
-      },
-    },
-  });
-
-  if (existingQueue) {
-    throw new Error(`Queue with name "${name}" already exists`);
-  }
-
-  // Check if user has any queues yet
-  const queueCount = await prisma.gameQueue.count({
-    where: { userId },
-  });
-
-  const normalizedTags = filterTags
-    .map(t => t.toLowerCase().trim())
-    .filter(Boolean);
-
-  // Create the queue
-  const queue = await prisma.gameQueue.create({
-    data: {
-      userId,
-      name,
-      description,
-      isDefault: queueCount === 0,
-      filterTags: normalizedTags,
-    },
-  });
-
-  // If there are filter tags, find matching games and add them to the queue
-  if (normalizedTags.length > 0) {
-    const matchingGames = await findUserGamesByTags(userId, normalizedTags);
-
-    // Add matching games to the queue with positions
-    for (let i = 0; i < matchingGames.length; i++) {
-      await prisma.userGame.update({
-        where: { id: matchingGames[i].id },
-        data: {
-          queueId: queue.id,
-          queuePosition: i,
-        },
-      });
-    }
-  }
-
-  // Return queue with games
-  return prisma.gameQueue.findUnique({
-    where: { id: queue.id },
-    include: {
-      games: {
-        include: {
-          game: true,
-          tags: true,
-        },
-        orderBy: {
-          queuePosition: "asc",
-        },
-      },
-    },
-  });
-}
-
-/**
- * Find games that match a queue's filters but aren't in the queue
- * @param {string} queueId - Queue ID
- * @returns {Promise<Array>} - List of matching games not in queue
- */
-export async function findNewQueueMatches(queueId) {
-  const queue = await prisma.gameQueue.findUnique({
-    where: { id: queueId },
-    select: {
-      userId: true,
-      filterTags: true,
-    },
-  });
-
-  if (!queue || queue.filterTags.length === 0) {
-    return [];
-  }
-
-  // Find games matching the filter tags but not already in this queue
-  // Use OR to include both games with no queue (null) and games in other queues
-  const matchingGames = await prisma.userGame.findMany({
-    where: {
-      userId: queue.userId,
-      OR: [{ queueId: null }, { queueId: { not: queueId } }],
-      AND: queue.filterTags.map(tag => ({
-        tags: {
-          some: {
-            tag,
-          },
-        },
-      })),
-    },
-    include: {
-      game: true,
-      tags: true,
-    },
-  });
-
-  return matchingGames;
 }

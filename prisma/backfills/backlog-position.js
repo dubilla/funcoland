@@ -5,7 +5,7 @@ async function backfill(prisma, { write = false, log = console.log } = {}) {
   const users = await prisma.user.findMany({ select: { id: true }, orderBy: { id: 'asc' } });
   for (const user of users) {
     const counts = await writeBacklog(prisma, user.id, { type: 'backfill', write });
-    log(`${write ? 'WRITE' : 'DRY RUN'} user=${user.id} positions=${counts.positions} tags=${counts.tags}`);
+    log(`${write ? 'WRITE' : 'DRY RUN'} user=${user.id} positions=${counts.positions}`);
   }
 }
 

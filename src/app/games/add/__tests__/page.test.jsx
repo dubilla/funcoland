@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AddGame from "../page";
 import useSystems from "@/lib/hooks/useSystems";
@@ -31,7 +31,6 @@ it("shows a duplicate message and link to the existing library entry instead of 
   window.matchMedia = jest.fn(() => ({ matches: false }));
   global.fetch = jest
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ queues: [] }) })
     .mockResolvedValueOnce({
       ok: false,
       status: 409,
@@ -41,7 +40,8 @@ it("shows a duplicate message and link to the existing library entry instead of 
       }),
     });
   render(<AddGame />);
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/user/queues"));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByText("Queue")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Select Celeste" }));
   await user.click(screen.getByRole("button", { name: "Add to Collection" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -71,7 +71,6 @@ it("adds a currently playing game with its only available system", async () => {
   window.matchMedia = jest.fn(() => ({ matches: false }));
   global.fetch = jest
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ queues: [] }) })
     .mockResolvedValueOnce({
       ok: true,
       json: async () => ({ userGame: { id: randomUUID() } }),
@@ -85,7 +84,7 @@ it("adds a currently playing game with its only available system", async () => {
   await user.click(screen.getByRole("checkbox", { name: "Steam Deck" }));
   await user.click(screen.getByRole("button", { name: "Start playing" }));
   expect(await screen.findByText("Recently Added")).toBeInTheDocument();
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
     status: "CURRENTLY_PLAYING",
     systemIds: [system.id],
     playingOnId: system.id,

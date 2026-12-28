@@ -9,7 +9,6 @@ async function readBacklog(userId) {
     where: { userId },
     include: {
       game: true,
-      queue: true,
       tags: true,
       playingOn: true,
       systems: { include: { system: true } },
