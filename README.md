@@ -108,19 +108,26 @@ transaction retries. Reorders specify a game, an anchor game, and `before` or
 ## Backfills
 
 One-off data changes live in `prisma/backfills`, separate from the schema history in
-`prisma/migrations`. Run one on production from GitHub:
+`prisma/migrations`. To run one on production:
 
-```bash
-gh workflow run backfill.yml -f backfill=backlog-position
-```
+1. In Neon, create a backup branch from the production branch.
+2. Start the workflow from GitHub:
+
+   ```bash
+   gh workflow run backfill.yml -f backfill=backlog-position
+   ```
 
 The workflow refuses to start unless the latest `main` commit is live in production and
-every schema migration is applied. It then rehearses on a temporary copy of production,
-creates a backup branch in Neon, runs on production, and checks nothing is left to do.
-It stops at the first failure.
+every schema migration is applied. It then runs the script and checks nothing is left to
+do. The run summary shows the counts.
 
-The run summary names the backup branch. Restoring from it loses anything written since,
-so only do that if data is wrong. Delete it in Neon once the old data is no longer needed.
+Restoring from the backup loses anything written since, so only do that if data is wrong.
+Delete the backup once the old data is no longer needed.
+
+The workflow's only access is `PRODUCTION_DATABASE_URL`, a secret in the GitHub environment
+`production-database`, which only runs from `main` can use. Copy its value from the
+production `DATABASE_URL` in Vercel, never from a Neon branch: a backup branch passes every
+check, but production stays unchanged.
 
 A backfill script must:
 
