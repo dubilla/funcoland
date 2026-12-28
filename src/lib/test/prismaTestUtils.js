@@ -38,7 +38,6 @@ export function createMockPrisma() {
     userGameTag: createModelMock(),
     system: createModelMock(),
     userGameSystem: createModelMock(),
-    gameQueue: createModelMock(),
     session: createModelMock(),
     account: createModelMock(),
     $transaction: jest.fn(callback => callback(client)),
@@ -72,7 +71,7 @@ export function mockPrismaError(model, method, error) {
  * @param {Object} prisma - The mocked Prisma client
  */
 export function resetPrismaMocks(prisma) {
-  const models = ['user', 'game', 'userGame', 'userGameTag', 'system', 'userGameSystem', 'gameQueue', 'session', 'account'];
+  const models = ['user', 'game', 'userGame', 'userGameTag', 'system', 'userGameSystem', 'session', 'account'];
   const methods = ['findUnique', 'findFirst', 'findMany', 'create', 'createMany', 'update', 'delete', 'deleteMany', 'count', 'upsert'];
 
   for (const model of models) {

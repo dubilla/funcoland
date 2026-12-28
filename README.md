@@ -74,19 +74,19 @@ A modern web application built with Next.js for tracking and managing video game
 
 ## Backlog order deployment
 
-Apply the additive migration with `npx prisma migrate deploy` and regenerate the
-Prisma client before running the new app. `/backlog` shows all planned games in a
-single order, including wishlist games, while `/queues` keeps its existing order.
-Rows without a backlog position appear after positioned games: default queue,
-then custom queues oldest first (each by queue position), then unqueued games by
-creation date. A user's first reorder saves that displayed order. Starting,
-finishing, or abandoning removes a game from Up Next; returning a game puts it at
-the top. New games join the end.
+Regenerate the Prisma client before running the app. Queues are no longer used;
+their tables and columns remain in the database for rollback compatibility. This
+change requires no migration. `/queues` and its old child URLs redirect to `/backlog`.
 
-The backfill can run after deployment, including while older app instances still
-write unpositioned rows. Run it again after those instances stop to pick up any
-remaining rows. It preserves existing positions and adds normalized custom queue
-names as tags on every game in those queues, including completed games.
+`/backlog` shows all planned games in a single order, including wishlist games.
+Rows without a backlog position appear after positioned games by creation date,
+with ID as a stable tie-breaker. A user's first reorder saves that displayed order.
+Starting, finishing, or abandoning removes a game from Up Next; returning a game
+puts it at the top. New games join the end. The dashboard shows the first six Up Next games.
+
+The position backfill can run after deployment, including while older app instances
+still write unpositioned rows. Run it again after those instances stop to pick up
+remaining rows. It preserves existing positions and tags.
 
 To run it on production, see [Backfills](#backfills). To run it locally:
 
@@ -94,12 +94,12 @@ To run it on production, see [Backfills](#backfills). To run it locally:
 # Preview counts per user without writing
 node prisma/backfills/backlog-position.js
 
-# Fill missing positions and add queue-name tags
+# Fill missing positions
 node prisma/backfills/backlog-position.js --write
 ```
 
 Both modes use a transaction per user. Repeated runs preserve existing positions
-and tags; default queues do not produce tags. These commands use `DATABASE_URL`
+and tags. These commands use `DATABASE_URL`
 from the process environment. Order mutations go through `writeBacklog` in
 `src/lib/services/backlogService.js`, with ownership checks and serializable
 transaction retries. Reorders specify a game, an anchor game, and `before` or

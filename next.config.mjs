@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    return [{ source: '/queues/:path*', destination: '/backlog', permanent: true }];
+  },
   // These packages can't be both transpiled and treated as external
   // Let's only use one approach
   experimental: {

@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "FuncoLand - Manage Your Game Backlog",
-  description: "Track your video game backlog, organize games into queues, and see how long it will take to beat your collection.",
+  description: "Track your video game backlog, plan what to play next, and see how long it will take to beat your collection.",
 };
 
 export default function RootLayout({

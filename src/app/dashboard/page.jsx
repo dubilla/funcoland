@@ -4,10 +4,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import prisma from "@/lib/db";
 import PlayingSystemControl from "@/components/PlayingSystemControl";
-import { ACTIVE_STATUSES } from "@/lib/utils/gameStatus";
+import { orderBacklog } from "@/lib/services/backlogService";
 import {
   getEffectiveMainTime,
-  getEffectiveCompletionTime,
   formatHours,
 } from "@/lib/utils/playTime";
 
@@ -31,12 +30,7 @@ export default async function Dashboard() {
       game: true,
       playingOn: true,
       systems: { include: { system: true } },
-      queue: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
+
     },
     orderBy: {
       updatedAt: "desc",
@@ -45,69 +39,16 @@ export default async function Dashboard() {
   });
 
   // Get backlog games
-  const backlogGames = await prisma.userGame.findMany({
+  const backlogRows = await prisma.userGame.findMany({
     where: {
       userId,
-      status: { notIn: ACTIVE_STATUSES },
+      status: { in: ["BACKLOG", "WISHLIST"] },
     },
     include: {
       game: true,
-      queue: true,
     },
-    orderBy: {
-      updatedAt: "desc",
-    },
-    take: 6,
   });
-
-  // Get user's queues
-  const queues = await prisma.gameQueue.findMany({
-    where: { userId },
-    include: {
-      games: {
-        include: {
-          game: true,
-        },
-        orderBy: {
-          queuePosition: "asc",
-        },
-      },
-    },
-    take: 3,
-  });
-
-  // Calculate stats for each queue
-  const queuesWithStats = queues.map(queue => {
-    let totalMainTime = 0;
-    let totalCompletionTime = 0;
-    let completedTime = 0;
-
-    queue.games.forEach(userGame => {
-      const { progressPercent } = userGame;
-      const mainTime = getEffectiveMainTime(userGame);
-      const completionTime = getEffectiveCompletionTime(userGame);
-
-      if (mainTime) {
-        totalMainTime += mainTime;
-        completedTime += (mainTime * progressPercent) / 100;
-      }
-
-      if (completionTime) {
-        totalCompletionTime += completionTime;
-      }
-    });
-
-    return {
-      ...queue,
-      stats: {
-        totalMainTime,
-        totalCompletionTime,
-        completedTime,
-        remainingTime: totalMainTime - completedTime,
-        totalGames: queue.games.length,
-      },
-    };
-  });
+  const backlogGames = orderBacklog(backlogRows).slice(0, 6);
 
   // Get total stats
   const totalStats = await prisma.userGame.aggregate({
@@ -151,7 +92,7 @@ export default async function Dashboard() {
           </div>
           <Link
             href="/signout"
-            className="text-gray-400 hover:text-cyan-400 transition-colors text-sm font-mono"
+            className="cursor-pointer text-gray-400 hover:text-cyan-400 transition-colors text-sm font-mono"
           >
             Sign Out →
           </Link>
@@ -217,7 +158,7 @@ export default async function Dashboard() {
               </h2>
               <Link
                 href="/games?status=CURRENTLY_PLAYING"
-                className="text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
+                className="cursor-pointer text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
               >
                 View All →
               </Link>
@@ -246,12 +187,6 @@ export default async function Dashboard() {
                       <PlayingSystemControl userGame={userGame} />
                     </div>
 
-                    {userGame.queue && (
-                      <p className="text-xs text-purple-400 mb-3 font-mono">
-                        QUEUE: {userGame.queue.name}
-                      </p>
-                    )}
-
                     <div className="mb-4">
                       <div className="w-full bg-gray-800 rounded-full h-3 overflow-hidden">
                         <div
@@ -271,7 +206,7 @@ export default async function Dashboard() {
 
                     <Link
                       href={`/games/${userGame.id}/edit`}
-                      className="block w-full text-center bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-400 hover:to-pink-400 text-white font-bold px-4 py-3 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(168,85,247,0.3)]"
+                      className="cursor-pointer block w-full text-center bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-400 hover:to-pink-400 text-white font-bold px-4 py-3 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(168,85,247,0.3)]"
                     >
                       Update Progress
                     </Link>
@@ -286,11 +221,11 @@ export default async function Dashboard() {
         <section className="mb-10">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-2xl font-bold text-white flex items-center gap-3">
-              <span className="text-cyan-400">◆</span> Your Backlog
+              <span className="text-cyan-400">◆</span> Up Next
             </h2>
             <Link
-              href="/games?status=BACKLOG"
-              className="text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
+              href="/backlog"
+              className="cursor-pointer text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
             >
               View All →
             </Link>
@@ -320,12 +255,6 @@ export default async function Dashboard() {
                       {userGame.game.title}
                     </h3>
 
-                    {userGame.queue && (
-                      <p className="text-xs text-cyan-400 mb-3 font-mono">
-                        QUEUE: {userGame.queue.name}
-                      </p>
-                    )}
-
                     <div className="flex justify-between text-xs text-gray-400 mb-4 font-mono">
                       <span>Not started</span>
                       {getEffectiveMainTime(userGame) && (
@@ -338,7 +267,7 @@ export default async function Dashboard() {
                     <div className="flex gap-2">
                       <Link
                         href={`/games/${userGame.id}/edit`}
-                        className="flex-1 text-center bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold px-4 py-3 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)]"
+                        className="cursor-pointer flex-1 text-center bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold px-4 py-3 rounded-lg transition-all hover:shadow-[0_0_20px_rgba(34,211,238,0.3)]"
                       >
                         Start
                       </Link>
@@ -355,12 +284,11 @@ export default async function Dashboard() {
                   Build Your Arsenal
                 </h3>
                 <p className="text-gray-400 mb-6 max-w-lg mx-auto">
-                  Start tracking your gaming backlog. Add games, organize them
-                  into queues, and conquer your collection.
+                  Start tracking your gaming backlog. Add games, plan your backlog, and conquer your collection.
                 </p>
                 <Link
                   href="/games/add"
-                  className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold px-8 py-4 rounded-lg transition-all hover:shadow-[0_0_30px_rgba(34,211,238,0.3)]"
+                  className="cursor-pointer inline-flex items-center justify-center gap-2 bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white font-bold px-8 py-4 rounded-lg transition-all hover:shadow-[0_0_30px_rgba(34,211,238,0.3)]"
                 >
                   <span className="text-xl">+</span>
                   Add Your First Game
@@ -380,7 +308,7 @@ export default async function Dashboard() {
                   <div className="flex items-start gap-3">
                     <span className="text-purple-400 text-lg">✓</span>
                     <div>
-                      <p className="text-white font-medium">Create Queues</p>
+                      <p className="text-white font-medium">Plan Your Backlog</p>
                       <p className="text-gray-500 text-xs">
                         Organize games by priority
                       </p>
@@ -401,141 +329,16 @@ export default async function Dashboard() {
           )}
         </section>
 
-        {/* Game Queues Section */}
-        <section className="mb-10">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-2xl font-bold text-white flex items-center gap-3">
-              <span className="text-pink-400">◉</span> Active Queues
-            </h2>
-            <Link
-              href="/queues"
-              className="text-cyan-400 hover:text-cyan-300 transition-colors text-sm font-mono"
-            >
-              View All →
-            </Link>
-          </div>
-
-          {queuesWithStats.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {queuesWithStats.map(queue => (
-                <div
-                  key={queue.id}
-                  className="bg-[#0f172a]/80 backdrop-blur-xl border border-pink-500/20 rounded-2xl p-6 hover:border-pink-400/50 transition-all"
-                >
-                  <Link
-                    href={`/queues/${queue.id}`}
-                    className="text-xl font-bold text-white hover:text-pink-400 transition-colors flex items-center gap-2 mb-4"
-                  >
-                    {queue.name}
-                    <span className="text-pink-400">→</span>
-                  </Link>
-
-                  <div className="grid grid-cols-2 gap-4 mb-4">
-                    <div className="bg-[#0a0e27]/50 rounded-lg p-3 border border-gray-800">
-                      <p className="text-xs text-gray-500 font-mono mb-1">
-                        GAMES
-                      </p>
-                      <p className="text-2xl font-black text-white">
-                        {queue.stats.totalGames}
-                      </p>
-                    </div>
-                    <div className="bg-[#0a0e27]/50 rounded-lg p-3 border border-gray-800">
-                      <p className="text-xs text-gray-500 font-mono mb-1">
-                        TOTAL TIME
-                      </p>
-                      <p className="text-2xl font-black text-white">
-                        {formatHours(queue.stats.totalMainTime)}
-                      </p>
-                    </div>
-                  </div>
-
-                  {queue.stats.totalMainTime > 0 && (
-                    <div className="mb-4">
-                      <div className="flex justify-between text-xs text-gray-400 mb-2 font-mono">
-                        <span>PROGRESS</span>
-                        <span>
-                          {Math.round(
-                            (queue.stats.completedTime /
-                              queue.stats.totalMainTime) *
-                              100
-                          )}
-                          %
-                        </span>
-                      </div>
-                      <div className="w-full bg-gray-800 rounded-full h-2 overflow-hidden">
-                        <div
-                          className="bg-gradient-to-r from-pink-500 to-purple-500 h-2 rounded-full"
-                          style={{
-                            width: `${Math.min(100, (queue.stats.completedTime / queue.stats.totalMainTime) * 100)}%`,
-                          }}
-                        ></div>
-                      </div>
-                    </div>
-                  )}
-
-                  {queue.games.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-gray-800">
-                      <p className="text-xs font-mono text-gray-500 mb-3">
-                        NEXT UP:
-                      </p>
-                      <div className="flex items-center gap-3">
-                        <div
-                          className="w-12 h-12 bg-cover bg-center rounded-lg border-2 border-pink-500/30"
-                          style={{
-                            backgroundImage: `url(${queue.games[0].game.coverImageUrl || "/placeholder.jpg"})`,
-                          }}
-                        ></div>
-                        <div className="flex-1 overflow-hidden">
-                          <p className="text-sm font-bold text-white truncate">
-                            {queue.games[0].game.title}
-                          </p>
-                          <p className="text-xs text-gray-500 font-mono">
-                            Position #{queue.games[0].queuePosition}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-
-              <Link
-                href="/queues/new"
-                className="bg-gradient-to-br from-pink-500/10 to-purple-500/10 backdrop-blur-sm border-2 border-dashed border-pink-500/30 rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:border-pink-400/50 transition-all group"
-              >
-                <div className="w-16 h-16 rounded-full bg-pink-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                  <span className="text-3xl text-pink-400">+</span>
-                </div>
-                <p className="text-gray-400 mb-3 font-mono text-sm">
-                  Create a new queue
-                </p>
-                <span className="text-pink-400 font-bold">New Queue →</span>
-              </Link>
-            </div>
-          ) : (
-            <div className="bg-[#0f172a]/80 backdrop-blur-xl border border-pink-500/20 rounded-2xl p-8 text-center">
-              <div className="text-5xl mb-4">📋</div>
-              <p className="text-gray-400 mb-4">No queues created yet</p>
-              <Link
-                href="/queues/new"
-                className="inline-block bg-gradient-to-r from-pink-500 to-purple-500 hover:from-pink-400 hover:to-purple-400 text-white font-bold px-6 py-3 rounded-lg transition-all"
-              >
-                Create Your First Queue
-              </Link>
-            </div>
-          )}
-        </section>
-
         {/* Quick Actions */}
         <section>
           <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
             <span className="text-cyan-400">⚡</span> Quick Actions
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Link
               href="/games/add"
-              className="bg-[#0f172a]/80 backdrop-blur-xl border border-cyan-500/20 rounded-xl p-6 hover:border-cyan-400/50 transition-all group"
+              className="cursor-pointer bg-[#0f172a]/80 backdrop-blur-xl border border-cyan-500/20 rounded-xl p-6 hover:border-cyan-400/50 transition-all group"
             >
               <div className="w-12 h-12 rounded-lg bg-cyan-500/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <span className="text-2xl">+</span>
@@ -547,19 +350,8 @@ export default async function Dashboard() {
             </Link>
 
             <Link
-              href="/queues/new"
-              className="bg-[#0f172a]/80 backdrop-blur-xl border border-purple-500/20 rounded-xl p-6 hover:border-purple-400/50 transition-all group"
-            >
-              <div className="w-12 h-12 rounded-lg bg-purple-500/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                <span className="text-2xl">📋</span>
-              </div>
-              <h3 className="font-bold text-white mb-1">Create Queue</h3>
-              <p className="text-sm text-gray-400">Organize your games</p>
-            </Link>
-
-            <Link
-              href="/games?status=BACKLOG"
-              className="bg-[#0f172a]/80 backdrop-blur-xl border border-pink-500/20 rounded-xl p-6 hover:border-pink-400/50 transition-all group"
+              href="/backlog"
+              className="cursor-pointer bg-[#0f172a]/80 backdrop-blur-xl border border-pink-500/20 rounded-xl p-6 hover:border-pink-400/50 transition-all group"
             >
               <div className="w-12 h-12 rounded-lg bg-pink-500/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <span className="text-2xl">🎮</span>
@@ -570,7 +362,7 @@ export default async function Dashboard() {
 
             <Link
               href="/stats"
-              className="bg-[#0f172a]/80 backdrop-blur-xl border border-cyan-500/20 rounded-xl p-6 hover:border-cyan-400/50 transition-all group"
+              className="cursor-pointer bg-[#0f172a]/80 backdrop-blur-xl border border-cyan-500/20 rounded-xl p-6 hover:border-cyan-400/50 transition-all group"
             >
               <div className="w-12 h-12 rounded-lg bg-cyan-500/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                 <span className="text-2xl">📊</span>

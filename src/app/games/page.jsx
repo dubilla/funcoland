@@ -314,11 +314,6 @@ function GamesPageContent() {
                       </div>
                     )}
                     {!userGame.systems?.length && <p className="mb-3 text-xs text-gray-400">No system yet</p>}
-                    {userGame.queue && (
-                      <p className={`text-xs ${colors.text} mb-3 font-mono`}>
-                        QUEUE: {userGame.queue.name}
-                      </p>
-                    )}
 
                     {userGame.status === 'CURRENTLY_PLAYING' ? (
                       <div className="mb-3">
@@ -355,7 +350,7 @@ function GamesPageContent() {
             <div className="text-6xl mb-4">&#x1F3AE;</div>
             <h3 className="text-2xl font-bold text-white mb-3">Build Your Arsenal</h3>
             <p className="text-gray-400 mb-6 max-w-lg mx-auto">
-              Start tracking your gaming backlog. Add games, organize them into queues, and conquer your collection.
+              Start tracking your gaming backlog. Add games, plan your backlog, and conquer your collection.
             </p>
             <Link
               href="/games/add"

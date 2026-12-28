@@ -1,7 +1,6 @@
 /** @jest-environment node */
 const { randomUUID } = require("crypto");
 const {
-  legacyOrder,
   orderBacklog,
   writeBacklog,
 } = require("../backlogService");
@@ -9,20 +8,11 @@ const { backfill } = require("../../../../prisma/backfills/backlog-position");
 
 const date = day =>
   new Date(`2026-01-${String(day).padStart(2, "0")}T00:00:00Z`);
-const queue = overrides => ({
-  id: randomUUID(),
-  name: "Queue",
-  isDefault: false,
-  createdAt: date(1),
-  ...overrides,
-});
 const game = (userId, overrides = {}) => ({
   id: randomUUID(),
   userId,
   status: "BACKLOG",
   backlogPosition: null,
-  queue: null,
-  queuePosition: null,
   createdAt: date(1),
   tags: [],
   ...overrides,
@@ -69,7 +59,6 @@ function client(
         }
       }),
     },
-    gameQueue: { findFirst: jest.fn(async () => null) },
     system: { count: jest.fn(async () => 0) },
   };
   db.$transaction = jest.fn(async callback => {
@@ -90,47 +79,18 @@ function client(
 }
 
 describe("backlog ordering", () => {
-  it("orders all legacy groups, preserving wishlist and excluding inactive statuses", () => {
+  it("keeps positions first, falls back to creation date, and excludes inactive games", () => {
     const userId = randomUUID();
-    const defaultQueue = queue({ isDefault: true, createdAt: date(20) });
-    const oldQueue = queue({ createdAt: date(2) });
-    const newQueue = queue({ createdAt: date(8) });
-    const first = game(userId, {
-      queue: defaultQueue,
-      queuePosition: 1,
-      status: "WISHLIST",
-    });
-    const second = game(userId, { queue: defaultQueue, queuePosition: 2 });
-    const third = game(userId, { queue: oldQueue, queuePosition: 1 });
-    const fourth = game(userId, { queue: oldQueue, queuePosition: 5 });
-    const fifth = game(userId, { queue: newQueue, queuePosition: 0 });
-    const sixth = game(userId, { createdAt: date(3) });
-    const seventh = game(userId, { createdAt: date(4) });
+    const first = game(userId, { createdAt: date(2), status: "WISHLIST" });
+    const second = game(userId, { createdAt: date(3) });
+    const tied = [game(userId), game(userId)].sort((a, b) => a.id.localeCompare(b.id));
     const positioned = game(userId, { backlogPosition: 10 });
     const earlierPositioned = game(userId, { backlogPosition: 2 });
-    const missing = [seventh, fourth, second, fifth, sixth, third, first];
-    expect(ids(legacyOrder(missing))).toEqual(
-      ids([first, second, third, fourth, fifth, sixth, seventh])
-    );
     const excluded = ["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"].map(status =>
       game(userId, { status, backlogPosition: 0 })
     );
-    expect(
-      ids(
-        orderBacklog([...missing, positioned, ...excluded, earlierPositioned])
-      )
-    ).toEqual(
-      ids([
-        earlierPositioned,
-        positioned,
-        first,
-        second,
-        third,
-        fourth,
-        fifth,
-        sixth,
-        seventh,
-      ])
+    expect(ids(orderBacklog([second, positioned, ...excluded, first, earlierPositioned, ...[...tied].reverse()]))).toEqual(
+      ids([earlierPositioned, positioned, ...tied, first, second])
     );
   });
 
@@ -313,15 +273,9 @@ describe("backlog ordering", () => {
     expect(db.userGame.update).not.toHaveBeenCalled();
   });
 
-  it("checks queue and system ownership when creating games", async () => {
+  it("checks system ownership when creating games", async () => {
     const userId = randomUUID();
     const { db } = client([]);
-    await expect(
-      writeBacklog(db, userId, {
-        type: "create",
-        data: { status: "BACKLOG", queueId: randomUUID() },
-      })
-    ).rejects.toMatchObject({ status: 404 });
     await expect(
       writeBacklog(db, userId, {
         type: "create",
@@ -341,7 +295,7 @@ describe("backlog ordering", () => {
     db.$transaction.mockRejectedValueOnce(conflict);
     await expect(
       writeBacklog(db, userId, { type: "backfill" })
-    ).resolves.toEqual({ positions: 0, tags: 0 });
+    ).resolves.toEqual({ positions: 0 });
     expect(db.$transaction).toHaveBeenCalledTimes(2);
     db.$transaction.mockClear().mockRejectedValue(conflict);
     await expect(writeBacklog(db, userId, { type: "backfill" })).rejects.toBe(
@@ -355,7 +309,7 @@ describe("backlog position backfill", () => {
   it("defaults to dry run, reports each user and makes no changes", async () => {
     const users = [randomUUID(), randomUUID()];
     const { db, games } = client(
-      users.map(userId => game(userId, { queue: queue({ name: " RPG " }) })),
+      users.map(userId => game(userId)),
       users
     );
     const before = JSON.stringify(games);
@@ -366,64 +320,30 @@ describe("backlog position backfill", () => {
     expect(db.userGameTag.createMany).not.toHaveBeenCalled();
     for (const userId of users)
       expect(log).toHaveBeenCalledWith(
-        `DRY RUN user=${userId} positions=1 tags=1`
+        `DRY RUN user=${userId} positions=1`
       );
   });
 
-  it("is idempotent, preserves positions, uses legacy order and tags custom queues in every status", async () => {
+  it("is idempotent, preserves existing positions and tags, and fills missing positions by creation date", async () => {
     const userId = randomUUID();
-    const defaultQueue = queue({ name: "Default", isDefault: true });
-    const oldQueue = queue({ name: "  RPG Adventures  ", createdAt: date(1) });
-    const newQueue = queue({ name: " Short Games ", createdAt: date(2) });
-    const positioned = game(userId, {
-      backlogPosition: 42,
-      queue: oldQueue,
-      tags: [{ tag: "rpg adventures" }],
-    });
-    const defaultGame = game(userId, { queue: defaultQueue, queuePosition: 5 });
-    const oldGame = game(userId, { queue: oldQueue, queuePosition: 0 });
-    const newGame = game(userId, { queue: newQueue, queuePosition: 0 });
-    const unqueued = game(userId);
-    const completed = game(userId, { queue: newQueue, status: "COMPLETED" });
-    const { db, games, ordered } = client([
-      unqueued,
-      newGame,
-      completed,
-      oldGame,
-      defaultGame,
-      positioned,
-    ]);
+    const positioned = game(userId, { backlogPosition: 42, tags: [{ tag: "rpg" }] });
+    const first = game(userId, { createdAt: date(2) });
+    const second = game(userId, { createdAt: date(3) });
+    const completed = game(userId, { status: "COMPLETED" });
+    const { db, games, ordered } = client([second, completed, first, positioned]);
     const log = jest.fn();
     await backfill(db, { write: true, log });
-    expect(ids(ordered(userId))).toEqual(
-      ids([positioned, defaultGame, oldGame, newGame, unqueued])
-    );
-    expect(games.find(item => item.id === positioned.id).backlogPosition).toBe(
-      42
-    );
-    expect(
-      games.find(item => item.id === completed.id).backlogPosition
-    ).toBeNull();
-    expect(
-      games.find(item => item.id === completed.id).tags.map(item => item.tag)
-    ).toEqual(["short games"]);
-    expect(games.find(item => item.id === defaultGame.id).tags).toEqual([]);
-    expect(
-      games.find(item => item.id === oldGame.id).tags.map(item => item.tag)
-    ).toEqual(["rpg adventures"]);
-    expect(log).toHaveBeenLastCalledWith(
-      `WRITE user=${userId} positions=4 tags=3`
-    );
+    expect(ids(ordered(userId))).toEqual(ids([positioned, first, second]));
+    expect(games.find(item => item.id === positioned.id)).toMatchObject({ backlogPosition: 42, tags: [{ tag: "rpg" }] });
+    expect(games.find(item => item.id === completed.id).backlogPosition).toBeNull();
+    expect(db.userGameTag.createMany).not.toHaveBeenCalled();
+    expect(log).toHaveBeenLastCalledWith(`WRITE user=${userId} positions=2`);
     const afterFirstRun = JSON.stringify(games);
     db.userGame.update.mockClear();
-    db.userGameTag.createMany.mockClear();
     await backfill(db, { write: true, log });
     expect(JSON.stringify(games)).toBe(afterFirstRun);
     expect(db.userGame.update).not.toHaveBeenCalled();
-    expect(db.userGameTag.createMany).not.toHaveBeenCalled();
-    expect(log).toHaveBeenLastCalledWith(
-      `WRITE user=${userId} positions=0 tags=0`
-    );
+    expect(log).toHaveBeenLastCalledWith(`WRITE user=${userId} positions=0`);
   });
 });
 

@@ -59,18 +59,6 @@ export async function POST(request) {
 
     console.log('User created successfully:', user.id);
 
-    // Create default queue for user
-    const queue = await prisma.gameQueue.create({
-      data: {
-        name: 'My Backlog',
-        description: 'Default game backlog',
-        userId: user.id,
-        isDefault: true,
-      },
-    });
-
-    console.log('Default queue created:', queue.id);
-
     // Return the user without the password
     // eslint-disable-next-line no-unused-vars
     const { password: _, ...userWithoutPassword } = user;

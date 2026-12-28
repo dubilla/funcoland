@@ -150,7 +150,6 @@ describe('Tag Service', () => {
         include: {
           game: true,
           tags: true,
-          queue: true,
         },
       });
     });

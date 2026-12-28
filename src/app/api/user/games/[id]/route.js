@@ -28,12 +28,7 @@ export async function GET(request, { params }) {
         game: true,
         playingOn: true,
         systems: { include: { system: true } },
-        queue: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
+
         tags: {
           select: {
             tag: true,
@@ -76,7 +71,6 @@ export async function PATCH(request, { params }) {
       status,
       customMainTime,
       customCompletionTime,
-      queueId,
       systemIds,
       playingOnId,
     } = await request.json();
@@ -155,28 +149,6 @@ export async function PATCH(request, { params }) {
           : Math.max(0, customCompletionTime);
     }
 
-    // Handle queueId assignment
-    if (queueId !== undefined) {
-      if (queueId === null) {
-        updateData.queueId = null;
-        updateData.queuePosition = null;
-      } else {
-        // Verify queue belongs to user
-        const queue = await prisma.gameQueue.findUnique({
-          where: { id: queueId },
-          select: { userId: true, _count: { select: { games: true } } },
-        });
-        if (!queue || queue.userId !== session.user.id) {
-          return NextResponse.json(
-            { error: "Queue not found" },
-            { status: 404 }
-          );
-        }
-        updateData.queueId = queueId;
-        updateData.queuePosition = queue._count.games + 1;
-      }
-    }
-
     // Update if there's anything to update
     if (Object.keys(updateData).length > 0) {
       if (
@@ -202,12 +174,7 @@ export async function PATCH(request, { params }) {
         game: true,
         playingOn: true,
         systems: { include: { system: true } },
-        queue: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
+
         tags: {
           select: {
             tag: true,

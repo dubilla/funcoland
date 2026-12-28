@@ -22,7 +22,7 @@ model User {
   password String?
   accounts Account[]
   sessions Session[]
-  queues GameQueue[]
+  queues GameQueue[] @ignore
   userGames UserGame[]
   systems System[]
 }
@@ -69,18 +69,18 @@ model UserGame {
   status          GameStatus  @default(BACKLOG)
   notes           String?
   rating          Int?        // 1-10
-  queueId         String?
+  queueId         String? @ignore
   playingOnId     String?
   playingOn       System?     @relation("PlayingOn", fields: [playingOnId], references: [id], onDelete: SetNull)
   backlogPosition Int?
-  queuePosition   Int?
+  queuePosition   Int? @ignore
   customMainTime  Int?        // User override for main story time (minutes)
   customCompletionTime Int?   // User override for completionist time (minutes)
   startedAt       DateTime?
   completedAt     DateTime?
   user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   game            Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  queue           GameQueue?  @relation(fields: [queueId], references: [id])
+  queue           GameQueue?  @relation(fields: [queueId], references: [id]) @ignore
   tags            UserGameTag[]
   systems         UserGameSystem[]
   createdAt       DateTime    @default(now())
@@ -108,12 +108,13 @@ model GameQueue {
   description     String?
   isDefault       Boolean     @default(false)
   filterTags      String[]    @default([])
-  games           UserGame[]
-  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  games           UserGame[] @ignore
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade) @ignore
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
   @@unique([userId, name])
+  @@ignore
 }
 
 enum GameStatus {

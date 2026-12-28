@@ -18,7 +18,7 @@ export async function POST(request) {
   }
 
   try {
-    const { gameId, queueId, status, systemIds, playingOnId } =
+    const { gameId, status, systemIds, playingOnId } =
       await request.json();
 
     if (!gameId) {
@@ -30,7 +30,6 @@ export async function POST(request) {
 
     const userId = session.user.id;
     const userGame = await addGameToUserCollection(userId, gameId, {
-      queueId,
       status,
       systemIds,
       playingOnId,
@@ -82,12 +81,7 @@ export async function GET(request) {
         game: true,
         playingOn: true,
         systems: { include: { system: true } },
-        queue: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
+
         tags: {
           select: {
             tag: true,

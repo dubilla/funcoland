@@ -79,7 +79,7 @@ export async function setGameSystems(userId, userGameIds, systemIds) {
     }
     return db.userGame.findMany({
       where: { userId, id: { in: userGameIds } },
-      include: { game: true, queue: true, tags: true, systems: { include: { system: true } } },
+      include: { game: true, tags: true, systems: { include: { system: true } } },
     });
   });
 }
