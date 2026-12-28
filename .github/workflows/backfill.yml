@@ -23,12 +23,10 @@ defaults:
 jobs:
   backfill:
     runs-on: ubuntu-latest
+    environment: production-database
     timeout-minutes: 30
     env:
       BACKFILL: ${{ inputs.backfill }}
-      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
-      REHEARSAL_BRANCH: rehearsal/backfill-${{ github.run_id }}-${{ github.run_attempt }}
-      BACKUP_BRANCH: backup/backfill-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - name: Check this is main
@@ -68,54 +66,27 @@ jobs:
         run: |
           npm ci
           npx prisma generate
-          npm install --global neonctl@9.25.0
-
-      - name: Get the production connection
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-        run: |
-          url="$(neonctl connection-string)"
-          host="${url#*@}"
-          echo "::add-mask::$url"
-          echo "::add-mask::${host%%/*}"
-          password="${url#*://*:}"
-          echo "::add-mask::${password%%@*}"
-          echo "PRODUCTION_URL=$url" >> "$GITHUB_ENV"
 
       - name: Check production has every schema migration
-        run: DATABASE_URL="$PRODUCTION_URL" npx prisma migrate status
-
-      - name: Rehearse on a copy of production
         env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
         run: |
-          neonctl branches create --name "$REHEARSAL_BRANCH" --expires-at "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" > /dev/null
-          url="$(neonctl connection-string "$REHEARSAL_BRANCH")"
-          host="${url#*@}"
-          echo "::add-mask::$url"
+          if [[ -z "$DATABASE_URL" ]]; then
+            echo "::error::Set PRODUCTION_DATABASE_URL in the production-database environment"
+            exit 1
+          fi
+          host="${DATABASE_URL#*@}"
           echo "::add-mask::${host%%/*}"
-          password="${url#*://*:}"
+          password="${DATABASE_URL#*://*:}"
           echo "::add-mask::${password%%@*}"
-          DATABASE_URL="$url" prisma/backfills/run.sh "$BACKFILL"
-
-      - name: Back up production
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-        run: |
-          neonctl branches create --name "$BACKUP_BRANCH" --no-compute > /dev/null
-          echo "Backup branch: \`$BACKUP_BRANCH\`" >> "$GITHUB_STEP_SUMMARY"
+          npx prisma migrate status
 
       - name: Run on production
-        run: |
-          DATABASE_URL="$PRODUCTION_URL" prisma/backfills/run.sh "$BACKFILL" | tee result.txt
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: prisma/backfills/run.sh "$BACKFILL" | tee result.txt
 
       - name: Show the result
         if: always() && hashFiles('result.txt') != ''
         run: |
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Delete the rehearsal copy
-        if: always()
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-        run: neonctl branches delete "$REHEARSAL_BRANCH" > /dev/null || true
