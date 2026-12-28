@@ -5,6 +5,7 @@ import Link from "next/link";
 import prisma from "@/lib/db";
 import PlayingSystemControl from "@/components/PlayingSystemControl";
 import { orderBacklog } from "@/lib/services/backlogService";
+import { ACTIVE_STATUSES } from "@/lib/utils/gameStatus";
 import {
   getEffectiveMainTime,
   formatHours,
@@ -42,7 +43,7 @@ export default async function Dashboard() {
   const backlogRows = await prisma.userGame.findMany({
     where: {
       userId,
-      status: { in: ["BACKLOG", "WISHLIST"] },
+      status: { notIn: ACTIVE_STATUSES },
     },
     include: {
       game: true,
