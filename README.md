@@ -110,7 +110,8 @@ transaction retries. Reorders specify a game, an anchor game, and `before` or
 One-off data changes live in `prisma/backfills`, separate from the schema history in
 `prisma/migrations`. To run one on production:
 
-1. In Neon, create a backup branch from the production branch.
+1. In Neon, take a snapshot of the production branch, or create a backup branch from it.
+   Make sure it doesn't expire.
 2. Start the workflow from GitHub:
 
    ```bash
@@ -119,7 +120,8 @@ One-off data changes live in `prisma/backfills`, separate from the schema histor
 
 The workflow refuses to start unless the latest `main` commit is live in production and
 every schema migration is applied. It then runs the script and checks nothing is left to
-do. The run summary shows the counts.
+do. The run summary shows the counts, and a notice on the run makes them readable through
+the GitHub API.
 
 Restoring from the backup loses anything written since, so only do that if data is wrong.
 Delete the backup once the old data is no longer needed.
