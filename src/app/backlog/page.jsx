@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import useSystems from "@/lib/hooks/useSystems";
 import Link from "next/link";
 import PlayingSystemControl from "@/components/PlayingSystemControl";
 
@@ -27,12 +29,53 @@ async function request(url, body) {
 }
 
 export default function BacklogPage() {
+  return (
+    <Suspense
+      fallback={
+        <p role="status" className="p-6 text-gray-400">
+          Loading backlog...
+        </p>
+      }
+    >
+      <BacklogContent />
+    </Suspense>
+  );
+}
+
+function BacklogContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const systemId = searchParams.get("system") || "";
+  const {
+    systems,
+    loading: systemsLoading,
+    error: systemsError,
+    reload: reloadSystems,
+  } = useSystems();
+  const selectedSystem = systems.find(system => system.id === systemId);
   const [backlog, setBacklog] = useState({ nowPlaying: [], upNext: [] });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  const hasSystem = game =>
+    game.systems?.some(system => system.systemId === systemId);
+  const nowPlaying = systemId
+    ? backlog.nowPlaying.filter(game =>
+        game.playingOnId ? game.playingOnId === systemId : hasSystem(game)
+      )
+    : backlog.nowPlaying;
+  const upNext = systemId ? backlog.upNext.filter(hasSystem) : backlog.upNext;
+
+  function selectSystem(id) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (id) params.set("system", id);
+    else params.delete("system");
+    const query = params.toString();
+    router.push(query ? `/backlog?${query}` : "/backlog", { scroll: false });
+  }
 
   async function loadBacklog() {
     setLoading(true);
@@ -66,7 +109,7 @@ export default function BacklogPage() {
   }
 
   function move(game, index, direction) {
-    const anchor = backlog.upNext[index + direction];
+    const anchor = upNext[index + direction];
     if (!anchor) return;
     save(
       game.id,
@@ -111,8 +154,17 @@ export default function BacklogPage() {
           )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={`/games/${game.id}/edit`} className="cursor-pointer break-words text-lg font-bold text-white hover:text-cyan-300">{game.game.title}</Link>
-              {!game.systems?.length && <span className="rounded bg-cyan-500/15 px-2 py-1 text-xs text-cyan-300">No system yet</span>}
+              <Link
+                href={`/games/${game.id}/edit`}
+                className="cursor-pointer break-words text-lg font-bold text-white hover:text-cyan-300"
+              >
+                {game.game.title}
+              </Link>
+              {!game.systems?.length && (
+                <span className="rounded bg-cyan-500/15 px-2 py-1 text-xs text-cyan-300">
+                  No system yet
+                </span>
+              )}
             </div>
             {playing && (
               <>
@@ -177,7 +229,7 @@ export default function BacklogPage() {
                   </button>
                   <button
                     onClick={() => move(game, index, 1)}
-                    disabled={busy || index === backlog.upNext.length - 1}
+                    disabled={busy || index === upNext.length - 1}
                     aria-label={`Move ${game.game.title} down`}
                     className={buttonClass}
                   >
@@ -210,8 +262,12 @@ export default function BacklogPage() {
       <div className="mx-auto max-w-3xl">
         <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-balance text-3xl font-black text-cyan-400">MY BACKLOG</h1>
-            <p className="mt-2 text-pretty text-sm text-gray-400">Everything you plan to play, in your order.</p>
+            <h1 className="text-balance text-3xl font-black text-cyan-400">
+              MY BACKLOG
+            </h1>
+            <p className="mt-2 text-pretty text-sm text-gray-400">
+              Everything you plan to play, in your order.
+            </p>
           </div>
           <Link
             href="/games/add"
@@ -220,6 +276,61 @@ export default function BacklogPage() {
             Add games
           </Link>
         </div>
+        <div
+          role="group"
+          aria-label="Filter by system"
+          className="mb-6 flex flex-wrap gap-2"
+        >
+          <button
+            type="button"
+            aria-pressed={!systemId}
+            onClick={() => selectSystem("")}
+            className={
+              buttonClass +
+              " aria-pressed:border-cyan-400 aria-pressed:bg-cyan-500/15 aria-pressed:text-cyan-300"
+            }
+          >
+            All
+          </button>
+          {systems.map(system => (
+            <button
+              key={system.id}
+              type="button"
+              aria-pressed={systemId === system.id}
+              onClick={() => selectSystem(system.id)}
+              className={
+                buttonClass +
+                " max-w-full break-words aria-pressed:border-cyan-400 aria-pressed:bg-cyan-500/15 aria-pressed:text-cyan-300"
+              }
+            >
+              {system.name}
+            </button>
+          ))}
+        </div>
+        {systemsLoading && (
+          <p role="status" className="mb-4 text-sm text-gray-400">
+            Loading systems...
+          </p>
+        )}
+        {systemsError && (
+          <div className="mb-4">
+            <p role="alert" className="text-pretty text-sm text-red-400">
+              {systemsError}
+            </p>
+            <button
+              type="button"
+              onClick={reloadSystems}
+              className={buttonClass}
+            >
+              Retry loading systems
+            </button>
+          </div>
+        )}
+        {systemId && !systemsLoading && !systemsError && !selectedSystem && (
+          <p role="status" className="mb-4 text-pretty text-sm text-gray-400">
+            This system is no longer available. Choose All to see your backlog.
+          </p>
+        )}
         {loading ? (
           <div
             role="status"
@@ -248,19 +359,18 @@ export default function BacklogPage() {
               >
                 Now Playing{" "}
                 <span className="text-sm font-normal tabular-nums text-gray-400">
-                  ({backlog.nowPlaying.length})
+                  ({nowPlaying.length})
                 </span>
               </h2>
-              {backlog.nowPlaying.length ? (
+              {nowPlaying.length ? (
                 <ul className="space-y-3">
-                  {backlog.nowPlaying.map((game, index) =>
-                    gameRow(game, index, true)
-                  )}
+                  {nowPlaying.map((game, index) => gameRow(game, index, true))}
                 </ul>
               ) : (
                 <p className="text-pretty text-sm text-gray-400">
-                  Nothing playing right now. Start a game from Up Next when
-                  you’re ready.
+                  {systemId
+                    ? `Nothing playing on ${selectedSystem?.name || "this system"} right now. Start a game from Up Next when you’re ready.`
+                    : "Nothing playing right now. Start a game from Up Next when you’re ready."}
                 </p>
               )}
             </section>
@@ -271,24 +381,24 @@ export default function BacklogPage() {
               >
                 Up Next{" "}
                 <span className="text-sm font-normal tabular-nums text-gray-400">
-                  ({backlog.upNext.length})
+                  ({upNext.length})
                 </span>
               </h2>
               <p className="mb-4 text-pretty text-sm text-gray-400">
                 Move games up or down to choose what comes next. New games join
-                the end.
+                the end.{" "}
+                {systemId && "Moves also update your overall backlog order."}
               </p>
-              {backlog.upNext.length ? (
+              {upNext.length ? (
                 <ol className="space-y-3">
-                  {backlog.upNext.map((game, index) =>
-                    gameRow(game, index, false)
-                  )}
+                  {upNext.map((game, index) => gameRow(game, index, false))}
                 </ol>
               ) : (
                 <div className="rounded-xl border border-gray-800 bg-[#0f172a] p-6">
                   <p className="text-pretty text-sm text-gray-300">
-                    Your Up Next list is clear. Add a game to plan your next
-                    adventure.
+                    {systemId
+                      ? `Nothing next on ${selectedSystem?.name || "this system"}. Add a game to your backlog and link it to this system to plan your next adventure.`
+                      : "Your Up Next list is clear. Add a game to plan your next adventure."}
                   </p>
                 </div>
               )}

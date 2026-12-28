@@ -128,6 +128,26 @@ describe("backlog ordering", () => {
     });
   });
 
+  it.each(["before", "after"])("persists filtered placement %s a visible anchor while keeping hidden games in order", async placement => {
+    const userId = randomUUID();
+    const systemId = randomUUID();
+    const visible = title => game(userId, { game: { title }, systems: [{ systemId }] });
+    const hades = visible("Hades");
+    const celeste = visible("Celeste");
+    const hidden = [game(userId), game(userId)];
+    const original = [hades, ...hidden, celeste].map((row, backlogPosition) => ({ ...row, backlogPosition }));
+    const { db, ordered } = client(original);
+    await writeBacklog(db, userId, {
+      type: "reorder",
+      id: placement === "before" ? celeste.id : hades.id,
+      anchorId: placement === "before" ? hades.id : celeste.id,
+      placement,
+    });
+    expect(ids(ordered(userId))).toEqual(ids(placement === "before" ? [celeste, hades, ...hidden] : [...hidden, celeste, hades]));
+    expect(ids(ordered(userId).filter(row => row.systems?.some(system => system.systemId === systemId)))).toEqual(ids([celeste, hades]));
+    expect(ids(ordered(userId).filter(row => hidden.some(item => item.id === row.id)))).toEqual(ids(hidden));
+  });
+
   it("appends new games after positioned and missing games", async () => {
     const userId = randomUUID();
     const positioned = game(userId, { backlogPosition: 7 });
