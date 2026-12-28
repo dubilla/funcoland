@@ -3,10 +3,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BacklogPage from "../page";
 import useSystems from "@/lib/hooks/useSystems";
+import { useSearchParams, useRouter } from "next/navigation";
 
 jest.mock("@/lib/hooks/useSystems");
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+  useRouter: jest.fn(),
+  useSearchParams: jest.fn(),
 }));
 
 const response = data => ({ ok: true, json: async () => data });
@@ -19,6 +21,8 @@ const rows = () => within(screen.getByRole("list")).getAllByRole("listitem");
 
 beforeEach(() => {
   global.fetch = jest.fn();
+  useSearchParams.mockReturnValue(new URLSearchParams());
+  useRouter.mockReturnValue({ refresh: jest.fn(), push: jest.fn() });
   useSystems.mockReturnValue({
     systems: [],
     loading: false,
@@ -39,12 +43,22 @@ it("saves relative moves and loads the saved order again after a reload", async 
     .mockResolvedValueOnce(response(moved))
     .mockResolvedValueOnce(response(moved));
   const view = render(<BacklogPage />);
-  expect(await screen.findAllByText('No system yet')).toHaveLength(2);
-  await user.click(screen.getByRole('button', { name: 'Move Second up' }));
-  await waitFor(() => expect(within(rows()[0]).getByText('Second')).toBeInTheDocument());
-  expect(fetch).toHaveBeenLastCalledWith('/api/user/backlog', expect.objectContaining({
-    method: 'PATCH', body: JSON.stringify({ id: second.id, anchorId: first.id, placement: 'before' }),
-  }));
+  expect(await screen.findAllByText("No system yet")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Move Second up" }));
+  await waitFor(() =>
+    expect(within(rows()[0]).getByText("Second")).toBeInTheDocument()
+  );
+  expect(fetch).toHaveBeenLastCalledWith(
+    "/api/user/backlog",
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({
+        id: second.id,
+        anchorId: first.id,
+        placement: "before",
+      }),
+    })
+  );
   view.unmount();
   render(<BacklogPage />);
   await screen.findByText("Second");
@@ -270,4 +284,198 @@ it("keeps a game in Now Playing without a system after its system is removed", a
   expect(
     screen.getByRole("button", { name: "Return to backlog" })
   ).toBeInTheDocument();
+});
+
+const linkedGame = (title, systems, overrides = {}) => ({
+  ...game(title),
+  systems: systems.map(system => ({ systemId: system.id, system })),
+  ...overrides,
+});
+const section = name => screen.getByRole("region", { name });
+
+it("filters both sections by URL, including unassigned playing games on every linked system", async () => {
+  const user = userEvent.setup();
+  const systems = [
+    { id: randomUUID(), name: "Switch" },
+    { id: randomUUID(), name: "Steam Deck" },
+  ];
+  const [switchSystem, deck] = systems;
+  useSystems.mockReturnValue({ systems, loading: false, error: "" });
+  const playing = (title, available, playingOnId = null) =>
+    linkedGame(title, available, { status: "CURRENTLY_PLAYING", playingOnId });
+  const data = {
+    nowPlaying: [
+      playing("Switch adventure", systems, switchSystem.id),
+      playing("Deck adventure", systems, deck.id),
+      playing("Unassigned adventure", systems),
+      playing("Deck only adventure", [deck]),
+      playing("No system adventure", []),
+    ],
+    upNext: [
+      linkedGame("Hades", systems),
+      linkedGame("Hidden", [deck]),
+      linkedGame("Celeste", [switchSystem]),
+      linkedGame("Unlinked", []),
+    ],
+  };
+  fetch.mockResolvedValue(response(data));
+  useSearchParams.mockReturnValue(
+    new URLSearchParams({ system: switchSystem.id, extra: "keep" })
+  );
+  const view = render(<BacklogPage />);
+  await screen.findByText("Switch adventure");
+  expect(within(section(/Now Playing/)).getAllByRole("listitem")).toHaveLength(
+    2
+  );
+  expect(screen.getByText("Unassigned adventure")).toBeInTheDocument();
+  expect(screen.queryByText("Deck adventure")).not.toBeInTheDocument();
+  expect(screen.queryByText("No system adventure")).not.toBeInTheDocument();
+  expect(
+    within(section(/Up Next/))
+      .getAllByRole("listitem")
+      .map(row => within(row).getByRole("link").textContent)
+  ).toEqual(["Hades", "Celeste"]);
+  expect(
+    screen.getByRole("button", { name: "Switch", pressed: true })
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("button", { name: "Steam Deck", exact: true })
+  );
+  expect(useRouter().push).toHaveBeenLastCalledWith(
+    `/backlog?system=${deck.id}&extra=keep`,
+    { scroll: false }
+  );
+  useSearchParams.mockReturnValue(
+    new URLSearchParams({ system: deck.id, extra: "keep" })
+  );
+  view.rerender(<BacklogPage />);
+  expect(screen.getByText("Deck adventure")).toBeInTheDocument();
+  expect(screen.getByText("Unassigned adventure")).toBeInTheDocument();
+  expect(screen.getByText("Deck only adventure")).toBeInTheDocument();
+  expect(screen.queryByText("Switch adventure")).not.toBeInTheDocument();
+  expect(screen.queryByText("Celeste")).not.toBeInTheDocument();
+
+  view.unmount();
+  render(<BacklogPage />);
+  expect(await screen.findByText("Deck adventure")).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", {
+      name: "Steam Deck",
+      exact: true,
+      pressed: true,
+    })
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "All", exact: true }));
+  expect(useRouter().push).toHaveBeenLastCalledWith("/backlog?extra=keep", {
+    scroll: false,
+  });
+  useSearchParams.mockReturnValue(new URLSearchParams());
+});
+
+it.each(["up", "down"])(
+  "anchors filtered %s moves to the visible neighbor and shows the saved overall order under All",
+  async direction => {
+    const user = userEvent.setup();
+    const system = { id: randomUUID(), name: "Switch" };
+    useSystems.mockReturnValue({
+      systems: [system],
+      loading: false,
+      error: "",
+    });
+    useSearchParams.mockReturnValue(new URLSearchParams({ system: system.id }));
+    const hades = linkedGame("Hades", [system]);
+    const hidden = [
+      linkedGame("Hidden first", []),
+      linkedGame("Hidden second", []),
+    ];
+    const celeste = linkedGame("Celeste", [system]);
+    const original = [hades, ...hidden, celeste];
+    const moved =
+      direction === "up"
+        ? [celeste, hades, ...hidden]
+        : [...hidden, celeste, hades];
+    fetch
+      .mockResolvedValueOnce(response({ nowPlaying: [], upNext: original }))
+      .mockResolvedValueOnce(response({ nowPlaying: [], upNext: moved }));
+    const view = render(<BacklogPage />);
+    const moving = direction === "up" ? celeste : hades;
+    const anchor = direction === "up" ? hades : celeste;
+    await user.click(
+      await screen.findByRole("button", {
+        name: `Move ${moving.game.title} ${direction}`,
+      })
+    );
+    await screen.findByText("Backlog order saved.");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/api/user/backlog",
+      expect.objectContaining({
+        body: JSON.stringify({
+          id: moving.id,
+          anchorId: anchor.id,
+          placement: direction === "up" ? "before" : "after",
+        }),
+      })
+    );
+    expect(
+      screen.getByRole("button", { name: "Move Celeste up" })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Move Hades down" })
+    ).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "All", exact: true }));
+    expect(useRouter().push).toHaveBeenLastCalledWith("/backlog", {
+      scroll: false,
+    });
+    useSearchParams.mockReturnValue(new URLSearchParams());
+    view.rerender(<BacklogPage />);
+    expect(
+      rows().map(row => within(row).getByRole("link").textContent)
+    ).toEqual(moved.map(item => item.game.title));
+  }
+);
+
+it("explains empty sections for a selected system and offers a way to add games", async () => {
+  const system = { id: randomUUID(), name: "Switch" };
+  useSystems.mockReturnValue({ systems: [system], loading: false, error: "" });
+  useSearchParams.mockReturnValue(new URLSearchParams({ system: system.id }));
+  fetch.mockResolvedValue(
+    response({
+      nowPlaying: [game("Elsewhere", "CURRENTLY_PLAYING")],
+      upNext: [game("Hidden")],
+    })
+  );
+  render(<BacklogPage />);
+  expect(
+    await screen.findByText(/Nothing playing on Switch/)
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Nothing next on Switch/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Add games" })).toHaveAttribute(
+    "href",
+    "/games/add"
+  );
+  expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
+});
+
+it("can retry loading system filters without losing the backlog", async () => {
+  const user = userEvent.setup();
+  const reload = jest.fn();
+  useSystems.mockReturnValue({
+    systems: [],
+    loading: false,
+    error: "Could not load your systems.",
+    reload,
+  });
+  fetch.mockResolvedValue(
+    response({ nowPlaying: [], upNext: [game("Adventure")] })
+  );
+  render(<BacklogPage />);
+  await screen.findByText("Adventure");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not load your systems."
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Retry loading systems" })
+  );
+  expect(reload).toHaveBeenCalled();
 });
