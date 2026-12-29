@@ -8,6 +8,8 @@ export default function TagInput({
   onAddTag,
   onRemoveTag,
   placeholder = 'Add tag...',
+  inputLabel = 'Add tag',
+  itemLabel = 'tag',
   disabled = false
 }) {
   const [inputValue, setInputValue] = useState('');
@@ -86,8 +88,8 @@ export default function TagInput({
               <button
                 type="button"
                 onClick={() => handleRemoveTag(tag)}
-                className="hover:text-indigo-600 font-bold"
-                aria-label={`Remove ${tag} tag`}
+                className="cursor-pointer hover:text-indigo-600 font-bold"
+                aria-label={`Remove ${tag} ${itemLabel}`}
               >
                 ×
               </button>
@@ -109,18 +111,19 @@ export default function TagInput({
             onFocus={() => setShowSuggestions(true)}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
+            aria-label={inputLabel}
             disabled={isAdding}
-            className="w-full px-2 py-1 text-xs border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-100"
+            className="w-full px-2 py-1 text-xs text-gray-900 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:bg-gray-100"
           />
 
           {showSuggestions && filteredSuggestions.length > 0 && (
-            <ul className="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded shadow-lg max-h-32 overflow-y-auto">
+            <ul className="absolute z-10 w-full mt-1 bg-white text-gray-900 border border-gray-300 rounded shadow-lg max-h-32 overflow-y-auto">
               {filteredSuggestions.map((suggestion) => (
                 <li key={suggestion}>
                   <button
                     type="button"
                     onClick={() => handleAddTag(suggestion)}
-                    className="w-full px-2 py-1 text-left text-xs hover:bg-indigo-50 focus:bg-indigo-50"
+                    className="cursor-pointer w-full px-2 py-1 text-left text-xs hover:bg-indigo-50 focus:bg-indigo-50"
                   >
                     {suggestion}
                   </button>

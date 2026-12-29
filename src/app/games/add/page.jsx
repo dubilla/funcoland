@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import SystemCheckboxes from "@/components/SystemCheckboxes";
 import PlayingSystemControl from "@/components/PlayingSystemControl";
+import TagInput from "@/components/TagInput";
 import useSystems from "@/lib/hooks/useSystems";
 import GameSearch, { getGameMeta } from "@/components/GameSearch";
 
@@ -15,6 +16,8 @@ export default function AddGame() {
     reload: reloadSystems,
   } = useSystems();
   const [systemIds, setSystemIds] = useState([]);
+  const [tags, setTags] = useState([]);
+  const [availableTags, setAvailableTags] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [existingUserGameId, setExistingUserGameId] = useState(null);
@@ -23,6 +26,21 @@ export default function AddGame() {
   const [successMessage, setSuccessMessage] = useState("");
   const [addedGames, setAddedGames] = useState([]);
   const addPanelRef = useRef(null);
+
+  useEffect(() => {
+    const loadTags = async () => {
+      try {
+        const res = await fetch("/api/user/tags");
+        if (res.ok) {
+          const data = await res.json();
+          setAvailableTags(data.tags || []);
+        }
+      } catch (err) {
+        console.error("Error loading types:", err);
+      }
+    };
+    loadTags();
+  }, []);
 
   const handleGameSelect = game => {
     setSelectedGame(game);
@@ -68,6 +86,7 @@ export default function AddGame() {
         body: JSON.stringify({
           gameId: selectedGame.id,
           status,
+          tags,
           ...(playingOnId !== undefined ? { playingOnId } : {}),
           ...(systemsLoading || systemsError ? {} : { systemIds }),
         }),
@@ -101,6 +120,8 @@ export default function AddGame() {
       // Reset selected game to allow adding more games
       setSelectedGame(null);
       setSystemIds([]);
+      setAvailableTags(previous => [...new Set([...previous, ...tags])].sort());
+      setTags([]);
     } catch (err) {
       console.error("Error adding game to collection:", err);
       setError(err.message);
@@ -315,6 +336,29 @@ export default function AddGame() {
                     onRetry={reloadSystems}
                     disabled={isLoading}
                   />
+
+                  <fieldset>
+                    <legend className="block text-xs font-mono text-gray-400 uppercase mb-2">
+                      Type
+                    </legend>
+                    <TagInput
+                      tags={tags}
+                      availableTags={availableTags}
+                      onAddTag={tag => setTags(previous => [...previous, tag])}
+                      onRemoveTag={tag =>
+                        setTags(previous =>
+                          previous.filter(type => type !== tag)
+                        )
+                      }
+                      placeholder="Add a type..."
+                      inputLabel="Type"
+                      itemLabel="type"
+                      disabled={isLoading}
+                    />
+                    <p className="text-xs text-gray-400 mt-2">
+                      Press Enter to add a type. You can choose more than one.
+                    </p>
+                  </fieldset>
 
                   {error && (
                     <div

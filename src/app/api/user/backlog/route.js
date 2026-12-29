@@ -18,6 +18,9 @@ async function readBacklog(userId) {
   return {
     nowPlaying: games.filter(game => game.status === "CURRENTLY_PLAYING"),
     upNext: orderBacklog(games),
+    types: [
+      ...new Set(games.flatMap(game => (game.tags || []).map(tag => tag.tag))),
+    ].sort(),
   };
 }
 

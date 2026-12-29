@@ -29,18 +29,20 @@ it("shows a duplicate message and link to the existing library entry instead of 
     reload: jest.fn(),
   });
   window.matchMedia = jest.fn(() => ({ matches: false }));
-  global.fetch = jest
-    .fn()
-    .mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      json: async () => ({
-        error: "Game is already in your library",
-        userGameId,
-      }),
-    });
+  global.fetch = jest.fn(async url =>
+    url === "/api/user/tags"
+      ? { ok: true, json: async () => ({ tags: ["story"] }) }
+      : {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            error: "Game is already in your library",
+            userGameId,
+          }),
+        }
+  );
   render(<AddGame />);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledWith("/api/user/tags");
   expect(screen.queryByText("Queue")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Select Celeste" }));
   await user.click(screen.getByRole("button", { name: "Add to Collection" }));
@@ -69,12 +71,14 @@ it("adds a currently playing game with its only available system", async () => {
     reload: jest.fn(),
   });
   window.matchMedia = jest.fn(() => ({ matches: false }));
-  global.fetch = jest
-    .fn()
-    .mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ userGame: { id: randomUUID() } }),
-    });
+  global.fetch = jest.fn(async url =>
+    url === "/api/user/tags"
+      ? { ok: true, json: async () => ({ tags: ["story"] }) }
+      : {
+          ok: true,
+          json: async () => ({ userGame: { id: randomUUID() } }),
+        }
+  );
   render(<AddGame />);
   await user.click(screen.getByRole("button", { name: "Select Celeste" }));
   await user.selectOptions(
@@ -84,9 +88,50 @@ it("adds a currently playing game with its only available system", async () => {
   await user.click(screen.getByRole("checkbox", { name: "Steam Deck" }));
   await user.click(screen.getByRole("button", { name: "Start playing" }));
   expect(await screen.findByText("Recently Added")).toBeInTheDocument();
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+  expect(
+    JSON.parse(
+      fetch.mock.calls.find(([, options]) => options?.method === "POST")[1].body
+    )
+  ).toMatchObject({
     status: "CURRENTLY_PLAYING",
     systemIds: [system.id],
     playingOnId: system.id,
   });
+});
+
+it("adds multiple types with a game and offers new types for the next game", async () => {
+  const user = userEvent.setup();
+  useSystems.mockReturnValue({
+    systems: [],
+    loading: false,
+    error: "",
+    reload: jest.fn(),
+  });
+  window.matchMedia = jest.fn(() => ({ matches: false }));
+  global.fetch = jest.fn(async url =>
+    url === "/api/user/tags"
+      ? { ok: true, json: async () => ({ tags: ["story"] }) }
+      : { ok: true, json: async () => ({ userGame: { id: randomUUID() } }) }
+  );
+  render(<AddGame />);
+  await user.click(screen.getByRole("button", { name: "Select Celeste" }));
+  const input = screen.getByPlaceholderText("Add a type...");
+  await user.click(input);
+  await user.click(await screen.findByRole("button", { name: "story" }));
+  await user.type(input, "  Platformer  {Enter}");
+  await user.click(screen.getByRole("button", { name: "Add to Collection" }));
+  expect(await screen.findByText("Recently Added")).toBeInTheDocument();
+  const post = fetch.mock.calls.find(
+    ([, options]) => options?.method === "POST"
+  );
+  expect(JSON.parse(post[1].body).tags).toEqual(["story", "platformer"]);
+
+  await user.click(screen.getByRole("button", { name: "Select Celeste" }));
+  await user.click(screen.getByPlaceholderText("Add a type..."));
+  expect(
+    screen.getByRole("button", { name: "platformer" })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove story type" })
+  ).not.toBeInTheDocument();
 });

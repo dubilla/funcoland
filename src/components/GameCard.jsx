@@ -264,8 +264,8 @@ export default function GameCard({
                   <button
                     type="button"
                     onClick={() => handleRemoveTag(tag)}
-                    className="hover:text-indigo-600 font-bold"
-                    aria-label={`Remove ${tag} tag`}
+                    className="cursor-pointer hover:text-indigo-600 font-bold"
+                    aria-label={`Remove ${tag} type`}
                   >
                     ×
                   </button>
@@ -279,15 +279,17 @@ export default function GameCard({
               availableTags={availableTags.filter(t => !tags.includes(t))}
               onAddTag={handleAddTag}
               onRemoveTag={() => {}}
-              placeholder="Type tag and press Enter..."
+              placeholder="Add a type and press Enter..."
+              inputLabel="Type"
+              itemLabel="type"
             />
           ) : (
             <button
               type="button"
               onClick={() => setShowTagInput(true)}
-              className="text-xs text-indigo-600 hover:text-indigo-800"
+              className="cursor-pointer text-xs text-indigo-600 hover:text-indigo-800"
             >
-              + Add tag
+              + Add type
             </button>
           )}
         </div>

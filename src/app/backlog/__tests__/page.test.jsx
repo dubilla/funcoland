@@ -214,7 +214,10 @@ it("changes the system in Now Playing and restores it after reloading", async ()
   await user.click(
     await screen.findByRole("button", { name: "Pick a system" })
   );
-  await user.selectOptions(screen.getByRole("combobox"), system.id);
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: /Which system/ }),
+    system.id
+  );
   await user.click(screen.getByRole("button", { name: "Save system" }));
   expect(
     await screen.findByRole("button", { name: "Playing on Steam Deck" })
@@ -478,4 +481,160 @@ it("can retry loading system filters without losing the backlog", async () => {
     screen.getByRole("button", { name: "Retry loading systems" })
   );
   expect(reload).toHaveBeenCalled();
+});
+
+it("combines type and system filters across both sections, preserves URL state, and reloads", async () => {
+  const user = userEvent.setup();
+  const system = { id: randomUUID(), name: "PS5" };
+  useSystems.mockReturnValue({ systems: [system], loading: false, error: "" });
+  const story = (title, linked = [system], overrides = {}) =>
+    linkedGame(title, linked, {
+      tags: [{ tag: "story" }, { tag: "rpg" }],
+      ...overrides,
+    });
+  const data = {
+    types: ["puzzle", "rpg", "story"],
+    nowPlaying: [
+      story("Playing story", [system], {
+        status: "CURRENTLY_PLAYING",
+        playingOnId: system.id,
+      }),
+      story("Story elsewhere", [], { status: "CURRENTLY_PLAYING" }),
+      linkedGame("Playing puzzle", [system], {
+        status: "CURRENTLY_PLAYING",
+        tags: [{ tag: "puzzle" }],
+      }),
+    ],
+    upNext: [
+      story("Next story"),
+      story("Other story", []),
+      linkedGame("Puzzle", [system], { tags: [{ tag: "puzzle" }] }),
+    ],
+  };
+  fetch.mockResolvedValue(response(data));
+  useSearchParams.mockReturnValue(
+    new URLSearchParams({ type: "story", extra: "keep" })
+  );
+  const view = render(<BacklogPage />);
+  await screen.findByText("Playing story");
+  expect(screen.getByText("Story elsewhere")).toBeInTheDocument();
+  expect(screen.getByText("Other story")).toBeInTheDocument();
+  expect(screen.queryByText("Playing puzzle")).not.toBeInTheDocument();
+  expect(screen.queryByText("Puzzle")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "PS5", exact: true }));
+  expect(useRouter().push).toHaveBeenLastCalledWith(
+    `/backlog?type=story&extra=keep&system=${system.id}`,
+    { scroll: false }
+  );
+  useSearchParams.mockReturnValue(
+    new URLSearchParams({ type: "story", extra: "keep", system: system.id })
+  );
+  view.rerender(<BacklogPage />);
+  expect(screen.queryByText("Story elsewhere")).not.toBeInTheDocument();
+  expect(screen.queryByText("Other story")).not.toBeInTheDocument();
+  expect(screen.getByText("Next story")).toBeInTheDocument();
+  view.unmount();
+  render(<BacklogPage />);
+  expect(await screen.findByText("Next story")).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue("story");
+  expect(
+    screen.getByRole("button", { name: "PS5", exact: true, pressed: true })
+  ).toBeInTheDocument();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Type" }),
+    "rpg"
+  );
+  expect(useRouter().push).toHaveBeenLastCalledWith(
+    `/backlog?type=rpg&extra=keep&system=${system.id}`,
+    { scroll: false }
+  );
+  await user.selectOptions(screen.getByRole("combobox", { name: "Type" }), "");
+  expect(useRouter().push).toHaveBeenLastCalledWith(
+    `/backlog?extra=keep&system=${system.id}`,
+    { scroll: false }
+  );
+});
+
+it.each(["up", "down"])(
+  "anchors combined-filter %s moves to the visible neighbor and restores the overall order",
+  async direction => {
+    const user = userEvent.setup();
+    const system = { id: randomUUID(), name: "PS5" };
+    useSystems.mockReturnValue({
+      systems: [system],
+      loading: false,
+      error: "",
+    });
+    useSearchParams.mockReturnValue(
+      new URLSearchParams({ type: "story", system: system.id })
+    );
+    const first = linkedGame("First story", [system], {
+      tags: [{ tag: "story" }],
+    });
+    const last = linkedGame("Last story", [system], {
+      tags: [{ tag: "story" }],
+    });
+    const hidden = [
+      linkedGame("Other type", [system], { tags: [{ tag: "puzzle" }] }),
+      linkedGame("Other system", [], { tags: [{ tag: "story" }] }),
+    ];
+    const original = [first, ...hidden, last];
+    const moved =
+      direction === "up" ? [last, first, ...hidden] : [...hidden, last, first];
+    fetch
+      .mockResolvedValueOnce(
+        response({
+          nowPlaying: [],
+          upNext: original,
+          types: ["puzzle", "story"],
+        })
+      )
+      .mockResolvedValueOnce(
+        response({ nowPlaying: [], upNext: moved, types: ["puzzle", "story"] })
+      );
+    const view = render(<BacklogPage />);
+    const moving = direction === "up" ? last : first;
+    const anchor = direction === "up" ? first : last;
+    await user.click(
+      await screen.findByRole("button", {
+        name: `Move ${moving.game.title} ${direction}`,
+      })
+    );
+    await screen.findByText("Backlog order saved.");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/api/user/backlog",
+      expect.objectContaining({
+        body: JSON.stringify({
+          id: moving.id,
+          anchorId: anchor.id,
+          placement: direction === "up" ? "before" : "after",
+        }),
+      })
+    );
+    expect(
+      rows().map(row => within(row).getByRole("link").textContent)
+    ).toEqual(["Last story", "First story"]);
+    useSearchParams.mockReturnValue(new URLSearchParams());
+    view.rerender(<BacklogPage />);
+    expect(
+      rows().map(row => within(row).getByRole("link").textContent)
+    ).toEqual(moved.map(row => row.game.title));
+  }
+);
+
+it("keeps an unavailable type selected until it is cleared", async () => {
+  const user = userEvent.setup();
+  useSearchParams.mockReturnValue(new URLSearchParams({ type: "deleted" }));
+  fetch.mockResolvedValue(
+    response({ nowPlaying: [], upNext: [game("Hidden")], types: [] })
+  );
+  render(<BacklogPage />);
+  expect(
+    await screen.findByText(/Nothing next with these filters/)
+  ).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue("deleted");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Type" }), "");
+  expect(useRouter().push).toHaveBeenLastCalledWith("/backlog", {
+    scroll: false,
+  });
 });
