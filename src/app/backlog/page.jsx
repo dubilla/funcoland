@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import useSystems from "@/lib/hooks/useSystems";
 import Link from "next/link";
 import PlayingSystemControl from "@/components/PlayingSystemControl";
+import TypeFilter from "@/components/TypeFilter";
 
 const buttonClass =
   "cursor-pointer rounded-lg border border-gray-700 px-3 py-2 text-sm text-gray-300 hover:border-cyan-400 hover:text-cyan-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400";
@@ -46,6 +47,7 @@ function BacklogContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const systemId = searchParams.get("system") || "";
+  const type = searchParams.get("type") || "";
   const {
     systems,
     loading: systemsLoading,
@@ -62,17 +64,22 @@ function BacklogContent() {
 
   const hasSystem = game =>
     game.systems?.some(system => system.systemId === systemId);
-  const nowPlaying = systemId
-    ? backlog.nowPlaying.filter(game =>
-        game.playingOnId ? game.playingOnId === systemId : hasSystem(game)
-      )
-    : backlog.nowPlaying;
-  const upNext = systemId ? backlog.upNext.filter(hasSystem) : backlog.upNext;
+  const hasType = game => !type || game.tags?.some(tag => tag.tag === type);
+  const nowPlaying = backlog.nowPlaying.filter(
+    game =>
+      hasType(game) &&
+      (!systemId ||
+        (game.playingOnId ? game.playingOnId === systemId : hasSystem(game)))
+  );
+  const upNext = backlog.upNext.filter(
+    game => hasType(game) && (!systemId || hasSystem(game))
+  );
+  const types = backlog.types || [];
 
-  function selectSystem(id) {
+  function selectFilter(name, value) {
     const params = new URLSearchParams(searchParams.toString());
-    if (id) params.set("system", id);
-    else params.delete("system");
+    if (value) params.set(name, value);
+    else params.delete(name);
     const query = params.toString();
     router.push(query ? `/backlog?${query}` : "/backlog", { scroll: false });
   }
@@ -284,7 +291,7 @@ function BacklogContent() {
           <button
             type="button"
             aria-pressed={!systemId}
-            onClick={() => selectSystem("")}
+            onClick={() => selectFilter("system", "")}
             className={
               buttonClass +
               " aria-pressed:border-cyan-400 aria-pressed:bg-cyan-500/15 aria-pressed:text-cyan-300"
@@ -297,7 +304,7 @@ function BacklogContent() {
               key={system.id}
               type="button"
               aria-pressed={systemId === system.id}
-              onClick={() => selectSystem(system.id)}
+              onClick={() => selectFilter("system", system.id)}
               className={
                 buttonClass +
                 " max-w-full break-words aria-pressed:border-cyan-400 aria-pressed:bg-cyan-500/15 aria-pressed:text-cyan-300"
@@ -307,6 +314,11 @@ function BacklogContent() {
             </button>
           ))}
         </div>
+        <TypeFilter
+          types={types}
+          value={type}
+          onChange={value => selectFilter("type", value)}
+        />
         {systemsLoading && (
           <p role="status" className="mb-4 text-sm text-gray-400">
             Loading systems...
@@ -368,9 +380,11 @@ function BacklogContent() {
                 </ul>
               ) : (
                 <p className="text-pretty text-sm text-gray-400">
-                  {systemId
-                    ? `Nothing playing on ${selectedSystem?.name || "this system"} right now. Start a game from Up Next when you’re ready.`
-                    : "Nothing playing right now. Start a game from Up Next when you’re ready."}
+                  {type
+                    ? "Nothing playing with these filters. Start a game from Up Next or choose another type."
+                    : systemId
+                      ? `Nothing playing on ${selectedSystem?.name || "this system"} right now. Start a game from Up Next when you’re ready.`
+                      : "Nothing playing right now. Start a game from Up Next when you’re ready."}
                 </p>
               )}
             </section>
@@ -387,7 +401,8 @@ function BacklogContent() {
               <p className="mb-4 text-pretty text-sm text-gray-400">
                 Move games up or down to choose what comes next. New games join
                 the end.{" "}
-                {systemId && "Moves also update your overall backlog order."}
+                {(systemId || type) &&
+                  "Moves also update your overall backlog order."}
               </p>
               {upNext.length ? (
                 <ol className="space-y-3">
@@ -396,9 +411,11 @@ function BacklogContent() {
               ) : (
                 <div className="rounded-xl border border-gray-800 bg-[#0f172a] p-6">
                   <p className="text-pretty text-sm text-gray-300">
-                    {systemId
-                      ? `Nothing next on ${selectedSystem?.name || "this system"}. Add a game to your backlog and link it to this system to plan your next adventure.`
-                      : "Your Up Next list is clear. Add a game to plan your next adventure."}
+                    {type
+                      ? "Nothing next with these filters. Choose another type or add a game to your backlog."
+                      : systemId
+                        ? `Nothing next on ${selectedSystem?.name || "this system"}. Add a game to your backlog and link it to this system to plan your next adventure.`
+                        : "Your Up Next list is clear. Add a game to plan your next adventure."}
                   </p>
                 </div>
               )}

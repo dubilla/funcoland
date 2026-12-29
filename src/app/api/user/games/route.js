@@ -18,7 +18,7 @@ export async function POST(request) {
   }
 
   try {
-    const { gameId, status, systemIds, playingOnId } =
+    const { gameId, status, systemIds, playingOnId, tags } =
       await request.json();
 
     if (!gameId) {
@@ -33,6 +33,7 @@ export async function POST(request) {
       status,
       systemIds,
       playingOnId,
+      tags,
     });
 
     return NextResponse.json({ userGame });

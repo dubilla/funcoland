@@ -9,10 +9,7 @@ import * as igdbApi from "../api/igdb";
 import * as hltbApi from "../api/hltb";
 import prisma from "../db";
 import { writeBacklog } from "./backlogService";
-import {
-  validateSystemOwnership,
-  systemError,
-} from "./systemService";
+import { validateSystemOwnership, systemError } from "./systemService";
 
 export function isValidTransition(fromStatus, toStatus) {
   return (
@@ -125,7 +122,17 @@ export async function addGameFromIgdb(igdbId) {
  * @returns {Promise<Object>} - The created user game
  */
 export async function addGameToUserCollection(userId, gameId, options = {}) {
-  const { status = "BACKLOG", systemIds, playingOnId } = options;
+  const { status = "BACKLOG", systemIds, playingOnId, tags } = options;
+  if (
+    tags !== undefined &&
+    (!Array.isArray(tags) ||
+      tags.some(tag => typeof tag !== "string" || !tag.trim()))
+  ) {
+    throw systemError("Types must be a list of non-empty strings");
+  }
+  const normalizedTags = [
+    ...new Set((tags || []).map(tag => tag.toLowerCase().trim())),
+  ];
   if (!GAME_STATUSES.includes(status)) throw systemError("Invalid game status");
   if (systemIds !== undefined) await validateSystemOwnership(userId, systemIds);
 
@@ -154,11 +161,18 @@ export async function addGameToUserCollection(userId, gameId, options = {}) {
         gameId,
         status,
         ...(playingOnId !== undefined && { playingOnId }),
+        ...(normalizedTags.length > 0 && {
+          tags: { create: normalizedTags.map(tag => ({ tag })) },
+        }),
         ...(systemIds !== undefined && {
           systems: { create: systemIds.map(systemId => ({ systemId })) },
         }),
       },
-      include: { playingOn: true, systems: { include: { system: true } } },
+      include: {
+        playingOn: true,
+        systems: { include: { system: true } },
+        tags: true,
+      },
     });
   } catch (error) {
     if (error.code === "P2002") {

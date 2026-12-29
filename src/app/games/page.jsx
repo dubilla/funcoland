@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import useSystems from '@/lib/hooks/useSystems';
 import SystemCheckboxes from '@/components/SystemCheckboxes';
+import TypeFilter from '@/components/TypeFilter';
 import { normalizeStatus } from '@/lib/utils/gameStatus';
 import { getEffectiveMainTime, formatHours } from '@/lib/utils/playTime';
 
@@ -59,6 +60,10 @@ function GamesPageContent() {
   const requestedStatus = searchParams.get('status');
   const activeStatus = requestedStatus ? normalizeStatus(requestedStatus) : null;
   const noSystemOnly = searchParams.get('system') === 'none';
+  const activeType = searchParams.get('type') || '';
+  const types = useMemo(() => [...new Set(games.flatMap(game =>
+    (game.tags || []).map(tag => typeof tag === 'string' ? tag : tag.tag)
+  ))].sort((a, b) => a.localeCompare(b)), [games]);
 
   useEffect(() => {
     async function fetchGames() {
@@ -88,6 +93,12 @@ function GamesPageContent() {
       result = result.filter(game => !game.systems?.length);
     }
 
+    if (activeType) {
+      result = result.filter(game => (game.tags || []).some(tag =>
+        (typeof tag === 'string' ? tag : tag.tag) === activeType
+      ));
+    }
+
     if (search.trim()) {
       const q = search.toLowerCase();
       result = result.filter(g => g.game.title.toLowerCase().includes(q));
@@ -101,7 +112,7 @@ function GamesPageContent() {
     // 'updated' is already the default order from the API
 
     return result;
-  }, [games, activeStatus, noSystemOnly, search, sort]);
+  }, [games, activeStatus, noSystemOnly, activeType, search, sort]);
 
   async function saveSystems(event) {
     event.preventDefault();
@@ -148,6 +159,17 @@ function GamesPageContent() {
       params.set('system', 'none');
     } else {
       params.delete('system');
+    }
+    router.push(`/games?${params.toString()}`, { scroll: false });
+  }
+
+  function setType(type) {
+    setSelectedIds([]);
+    const params = new URLSearchParams(searchParams.toString());
+    if (type) {
+      params.set('type', type);
+    } else {
+      params.delete('type');
     }
     router.push(`/games?${params.toString()}`, { scroll: false });
   }
@@ -211,10 +233,13 @@ function GamesPageContent() {
           })}
         </div>
 
-        <label className="mb-6 flex cursor-pointer items-center gap-2 text-sm text-gray-300">
-          <input type="checkbox" className="cursor-pointer accent-cyan-500" checked={noSystemOnly} onChange={event => setNoSystemOnly(event.target.checked)} />
-          No system yet
-        </label>
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center">
+          <TypeFilter types={types} value={activeType} onChange={setType} />
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-300">
+            <input type="checkbox" className="cursor-pointer accent-cyan-500" checked={noSystemOnly} onChange={event => setNoSystemOnly(event.target.checked)} />
+            No system yet
+          </label>
+        </div>
 
         {/* Search + Sort */}
         <div className="flex flex-col sm:flex-row gap-4 mb-8">

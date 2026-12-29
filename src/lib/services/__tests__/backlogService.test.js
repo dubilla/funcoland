@@ -1,9 +1,6 @@
 /** @jest-environment node */
 const { randomUUID } = require("crypto");
-const {
-  orderBacklog,
-  writeBacklog,
-} = require("../backlogService");
+const { orderBacklog, writeBacklog } = require("../backlogService");
 const { backfill } = require("../../../../prisma/backfills/backlog-position");
 
 const date = day =>
@@ -83,15 +80,26 @@ describe("backlog ordering", () => {
     const userId = randomUUID();
     const first = game(userId, { createdAt: date(2), status: "WISHLIST" });
     const second = game(userId, { createdAt: date(3) });
-    const tied = [game(userId), game(userId)].sort((a, b) => a.id.localeCompare(b.id));
+    const tied = [game(userId), game(userId)].sort((a, b) =>
+      a.id.localeCompare(b.id)
+    );
     const positioned = game(userId, { backlogPosition: 10 });
     const earlierPositioned = game(userId, { backlogPosition: 2 });
-    const excluded = ["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"].map(status =>
-      game(userId, { status, backlogPosition: 0 })
+    const excluded = ["CURRENTLY_PLAYING", "COMPLETED", "ABANDONED"].map(
+      status => game(userId, { status, backlogPosition: 0 })
     );
-    expect(ids(orderBacklog([second, positioned, ...excluded, first, earlierPositioned, ...[...tied].reverse()]))).toEqual(
-      ids([earlierPositioned, positioned, ...tied, first, second])
-    );
+    expect(
+      ids(
+        orderBacklog([
+          second,
+          positioned,
+          ...excluded,
+          first,
+          earlierPositioned,
+          ...[...tied].reverse(),
+        ])
+      )
+    ).toEqual(ids([earlierPositioned, positioned, ...tied, first, second]));
   });
 
   it("places a game directly before or after a nonadjacent anchor and persists the visible missing order", async () => {
@@ -128,25 +136,98 @@ describe("backlog ordering", () => {
     });
   });
 
-  it.each(["before", "after"])("persists filtered placement %s a visible anchor while keeping hidden games in order", async placement => {
-    const userId = randomUUID();
-    const systemId = randomUUID();
-    const visible = title => game(userId, { game: { title }, systems: [{ systemId }] });
-    const hades = visible("Hades");
-    const celeste = visible("Celeste");
-    const hidden = [game(userId), game(userId)];
-    const original = [hades, ...hidden, celeste].map((row, backlogPosition) => ({ ...row, backlogPosition }));
-    const { db, ordered } = client(original);
-    await writeBacklog(db, userId, {
-      type: "reorder",
-      id: placement === "before" ? celeste.id : hades.id,
-      anchorId: placement === "before" ? hades.id : celeste.id,
-      placement,
-    });
-    expect(ids(ordered(userId))).toEqual(ids(placement === "before" ? [celeste, hades, ...hidden] : [...hidden, celeste, hades]));
-    expect(ids(ordered(userId).filter(row => row.systems?.some(system => system.systemId === systemId)))).toEqual(ids([celeste, hades]));
-    expect(ids(ordered(userId).filter(row => hidden.some(item => item.id === row.id)))).toEqual(ids(hidden));
-  });
+  it.each(["before", "after"])(
+    "persists filtered placement %s a visible anchor while keeping hidden games in order",
+    async placement => {
+      const userId = randomUUID();
+      const systemId = randomUUID();
+      const visible = title =>
+        game(userId, { game: { title }, systems: [{ systemId }] });
+      const hades = visible("Hades");
+      const celeste = visible("Celeste");
+      const hidden = [game(userId), game(userId)];
+      const original = [hades, ...hidden, celeste].map(
+        (row, backlogPosition) => ({ ...row, backlogPosition })
+      );
+      const { db, ordered } = client(original);
+      await writeBacklog(db, userId, {
+        type: "reorder",
+        id: placement === "before" ? celeste.id : hades.id,
+        anchorId: placement === "before" ? hades.id : celeste.id,
+        placement,
+      });
+      expect(ids(ordered(userId))).toEqual(
+        ids(
+          placement === "before"
+            ? [celeste, hades, ...hidden]
+            : [...hidden, celeste, hades]
+        )
+      );
+      expect(
+        ids(
+          ordered(userId).filter(row =>
+            row.systems?.some(system => system.systemId === systemId)
+          )
+        )
+      ).toEqual(ids([celeste, hades]));
+      expect(
+        ids(
+          ordered(userId).filter(row => hidden.some(item => item.id === row.id))
+        )
+      ).toEqual(ids(hidden));
+    }
+  );
+
+  it.each(["before", "after"])(
+    "persists combined type and system placement %s the visible neighbor",
+    async placement => {
+      const userId = randomUUID();
+      const systemId = randomUUID();
+      const visible = () =>
+        game(userId, {
+          systems: [{ systemId }],
+          tags: [{ tag: "story" }, { tag: "rpg" }],
+        });
+      const first = visible();
+      const last = visible();
+      const hidden = [
+        game(userId, { systems: [{ systemId }], tags: [{ tag: "puzzle" }] }),
+        game(userId, {
+          systems: [{ systemId: randomUUID() }],
+          tags: [{ tag: "story" }],
+        }),
+      ];
+      const original = [first, ...hidden, last].map((row, backlogPosition) => ({
+        ...row,
+        backlogPosition,
+      }));
+      const { db, ordered } = client(original);
+      const matches = row =>
+        row.tags.some(tag => tag.tag === "story") &&
+        row.systems.some(system => system.systemId === systemId);
+      const filtered = ordered(userId).filter(matches);
+      expect(ids(filtered)).toEqual(ids([first, last]));
+      await writeBacklog(db, userId, {
+        type: "reorder",
+        id: filtered[placement === "before" ? 1 : 0].id,
+        anchorId: filtered[placement === "before" ? 0 : 1].id,
+        placement,
+      });
+      expect(ids(ordered(userId))).toEqual(
+        ids(
+          placement === "before"
+            ? [last, first, ...hidden]
+            : [...hidden, last, first]
+        )
+      );
+      expect(ids(ordered(userId).filter(matches))).toEqual(ids([last, first]));
+      expect(
+        ids(
+          ordered(userId).filter(row => hidden.some(item => item.id === row.id))
+        )
+      ).toEqual(ids(hidden));
+    }
+  );
 
   it("appends new games after positioned and missing games", async () => {
     const userId = randomUUID();
@@ -204,7 +285,9 @@ describe("backlog ordering", () => {
     async status => {
       const userId = randomUUID();
       const row = game(userId, {
-        status: "WISHLIST", backlogPosition: 4, tags: [{ tag: "rpg" }],
+        status: "WISHLIST",
+        backlogPosition: 4,
+        tags: [{ tag: "rpg" }],
       });
       const { db, games } = client([row]);
       const action = { type: "update", id: row.id, data: { status } };
@@ -212,7 +295,8 @@ describe("backlog ordering", () => {
       await writeBacklog(db, userId, action);
       expect(games[0].status).toBe(status);
       expect(games[0].tags).toEqual([
-        { tag: "rpg" }, { userGameId: row.id, tag: "wishlist" },
+        { tag: "rpg" },
+        { userGameId: row.id, tag: "wishlist" },
       ]);
       expect(games[0].backlogPosition).toBe(status === "BACKLOG" ? 4 : null);
       expect(db.userGameTag.createMany).toHaveBeenCalledTimes(1);
@@ -221,14 +305,20 @@ describe("backlog ordering", () => {
 
   it("keeps existing wishlist tags without duplication when normalizing", async () => {
     const userId = randomUUID();
-    const row = game(userId, { status: "WISHLIST", tags: [{ tag: "wishlist" }] });
+    const row = game(userId, {
+      status: "WISHLIST",
+      tags: [{ tag: "wishlist" }],
+    });
     const { db, games } = client([row]);
     await writeBacklog(db, userId, {
-      type: "update", id: row.id, data: { status: "BACKLOG" },
+      type: "update",
+      id: row.id,
+      data: { status: "BACKLOG" },
     });
     expect(games[0].tags).toEqual([{ tag: "wishlist" }]);
     expect(db.userGameTag.createMany).toHaveBeenCalledWith({
-      data: [{ userGameId: row.id, tag: "wishlist" }], skipDuplicates: true,
+      data: [{ userGameId: row.id, tag: "wishlist" }],
+      skipDuplicates: true,
     });
   });
 
@@ -241,10 +331,14 @@ describe("backlog ordering", () => {
     db.userGame.update.mockRejectedValueOnce(failure);
     await expect(writeBacklog(db, userId, action)).rejects.toBe(failure);
     expect(games).toEqual([row]);
-    db.userGame.update.mockRejectedValueOnce(Object.assign(new Error("Conflict"), { code: "P2034" }));
+    db.userGame.update.mockRejectedValueOnce(
+      Object.assign(new Error("Conflict"), { code: "P2034" })
+    );
     await writeBacklog(db, userId, action);
     expect(games[0]).toEqual({
-      ...row, status: "BACKLOG", tags: [{ userGameId: row.id, tag: "wishlist" }],
+      ...row,
+      status: "BACKLOG",
+      tags: [{ userGameId: row.id, tag: "wishlist" }],
     });
   });
 
@@ -339,23 +433,34 @@ describe("backlog position backfill", () => {
     expect(db.userGame.update).not.toHaveBeenCalled();
     expect(db.userGameTag.createMany).not.toHaveBeenCalled();
     for (const userId of users)
-      expect(log).toHaveBeenCalledWith(
-        `DRY RUN user=${userId} positions=1`
-      );
+      expect(log).toHaveBeenCalledWith(`DRY RUN user=${userId} positions=1`);
   });
 
   it("is idempotent, preserves existing positions and tags, and fills missing positions by creation date", async () => {
     const userId = randomUUID();
-    const positioned = game(userId, { backlogPosition: 42, tags: [{ tag: "rpg" }] });
+    const positioned = game(userId, {
+      backlogPosition: 42,
+      tags: [{ tag: "rpg" }],
+    });
     const first = game(userId, { createdAt: date(2) });
     const second = game(userId, { createdAt: date(3) });
     const completed = game(userId, { status: "COMPLETED" });
-    const { db, games, ordered } = client([second, completed, first, positioned]);
+    const { db, games, ordered } = client([
+      second,
+      completed,
+      first,
+      positioned,
+    ]);
     const log = jest.fn();
     await backfill(db, { write: true, log });
     expect(ids(ordered(userId))).toEqual(ids([positioned, first, second]));
-    expect(games.find(item => item.id === positioned.id)).toMatchObject({ backlogPosition: 42, tags: [{ tag: "rpg" }] });
-    expect(games.find(item => item.id === completed.id).backlogPosition).toBeNull();
+    expect(games.find(item => item.id === positioned.id)).toMatchObject({
+      backlogPosition: 42,
+      tags: [{ tag: "rpg" }],
+    });
+    expect(
+      games.find(item => item.id === completed.id).backlogPosition
+    ).toBeNull();
     expect(db.userGameTag.createMany).not.toHaveBeenCalled();
     expect(log).toHaveBeenLastCalledWith(`WRITE user=${userId} positions=2`);
     const afterFirstRun = JSON.stringify(games);

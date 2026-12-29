@@ -525,7 +525,7 @@ export default function UpdateGame({ params }) {
                 {/* Tags section */}
                 <div className="border-t border-gray-800 pt-5">
                   <h3 className="text-xs font-mono text-gray-400 uppercase tracking-wider mb-3">
-                    Tags
+                    Type
                   </h3>
 
                   {tags.length > 0 && (
@@ -539,7 +539,8 @@ export default function UpdateGame({ params }) {
                           <button
                             type="button"
                             onClick={() => handleRemoveTag(tag)}
-                            className="hover:text-purple-100 font-bold ml-1 leading-none"
+                            className="cursor-pointer hover:text-purple-100 font-bold ml-1 leading-none"
+                            aria-label={`Remove ${tag} type`}
                           >
                             ×
                           </button>
@@ -555,7 +556,8 @@ export default function UpdateGame({ params }) {
                       onChange={e => setTagInput(e.target.value)}
                       onKeyDown={handleTagKeyDown}
                       className="w-full px-4 py-2 bg-[#0a0e27]/50 border border-cyan-500/30 rounded-lg text-white placeholder-gray-500 text-sm focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-colors"
-                      placeholder="Type a tag and press Enter..."
+                      placeholder="Add a type and press Enter..."
+                      aria-label="Type"
                       list="tag-suggestions"
                     />
                     {availableTags.length > 0 && (
@@ -584,7 +586,7 @@ export default function UpdateGame({ params }) {
                               key={tag}
                               type="button"
                               onClick={() => handleAddTag(tag)}
-                              className="text-xs px-2 py-1 bg-[#0a0e27]/50 border border-gray-700 hover:border-purple-500/50 text-gray-400 hover:text-purple-300 rounded transition-colors"
+                              className="cursor-pointer text-xs px-2 py-1 bg-[#0a0e27]/50 border border-gray-700 hover:border-purple-500/50 text-gray-400 hover:text-purple-300 rounded transition-colors"
                             >
                               + {tag}
                             </button>
